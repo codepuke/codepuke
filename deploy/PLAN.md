@@ -100,12 +100,13 @@ credential from bao. Tests use testcontainers and never touch the cluster.
 
 All secrets live in OpenBao under the homelab convention
 `kv/<namespace>/<secret-name>`, one kv field per Secret key, and reach pods
-only through External Secrets Operator (ClusterSecretStore `openbao`).
+only through External Secrets Operator (ClusterSecretStore `openbao-namespace`,
+which confines each namespace to its own `kv/<namespace>/` subtree).
 
 | bao path | fields | consumed by |
 | --- | --- | --- |
-| `kv/postgres/codepuke-db-credentials` | `username`, `password` | ESO Secret in `postgres` ns (CNPG role password) and in `codepuke` ns with a templated `uri` key |
-| `kv/postgres/codepuke-dev-db-credentials` | `username`, `password` | same, for `codepuke-dev` |
+| `kv/codepuke/codepuke-db-credentials` | `username`, `password` | ESO Secret in `postgres` ns (CNPG role password) and in `codepuke` ns with a templated `uri` key |
+| `kv/codepuke-dev/codepuke-dev-db-credentials` | `username`, `password` | same, for `codepuke-dev` |
 | `kv/codepuke/codepuke-secrets` | `SESSION_KEY`, `OIDC_CLIENT_SECRET` | envFrom on the prod Deployment (stage 6) |
 | `kv/codepuke-dev/codepuke-secrets` | same | dev Deployment |
 | `kv/codepuke/ghcr-pull-secret` | `dockerconfigjson` (no leading dot) | dockerconfigjson-typed pull Secret (stage 5) |
@@ -204,7 +205,7 @@ by-hand remainder is the Authentik application setup above.
 
 3. `infrastructure/postgres/externalsecrets.yaml`: postgres-side
    ExternalSecret `codepuke-dev-db-credentials` from
-   `postgres/codepuke-dev-db-credentials` (copy the authentik entry, type
+   `codepuke-dev/codepuke-dev-db-credentials` (copy the authentik entry, type
    `kubernetes.io/basic-auth`). Plus `apps/workloads/codepuke-dev.yaml`
    sourcing `https://github.com/codepuke/codepuke` `main` at
    `deploy/overlays/dev`, registered in `apps/workloads/kustomization.yaml`.
@@ -234,7 +235,7 @@ by-hand remainder is the Authentik application setup above.
 Created imperatively against the live cluster (see "PostgreSQL" for why this
 is GitOps-safe):
 
-- bao: `kv/postgres/codepuke-dev-db-credentials` (`username`, `password`).
+- bao: `kv/codepuke-dev/codepuke-dev-db-credentials` (moved from `kv/postgres/` on 2026-11-01) (`username`, `password`).
 - Postgres: role `codepuke_dev` (login) and database `codepuke_dev` owned by
   it, on the shared CNPG cluster.
 
