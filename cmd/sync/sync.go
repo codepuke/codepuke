@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/codepuke/codepuke/internal/content"
 )
@@ -20,7 +23,10 @@ type sourcesFile struct {
 }
 
 type sourceSpec struct {
-	Name     string        `json:"name"`
+	Name string `json:"name"`
+	// Repo is the GitHub owner/name, for links to files that are not
+	// synced docs.
+	Repo     string        `json:"repo"`
 	Path     string        `json:"path"`
 	Ref      string        `json:"ref"`
 	Lang     string        `json:"lang"`
@@ -51,7 +57,14 @@ var langInfo = map[string]struct {
 	"csharp":     {"//", ".cs", ".cs"},
 }
 
-var docPrefixRe = regexp.MustCompile(`^\d+[-_]`)
+var (
+	docPrefixRe = regexp.MustCompile(`^\d+[-_]`)
+	repoRe      = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+)
+
+// descriptionMax bounds a doc description, the length search results and
+// link previews show.
+const descriptionMax = 160
 
 func run(sourcesPath, outDir string) error {
 	raw, err := os.ReadFile(sourcesPath)
@@ -80,6 +93,9 @@ func run(sourcesPath, outDir string) error {
 		if !ok {
 			return fmt.Errorf("source %s: unknown lang %q", src.Name, src.Lang)
 		}
+		if src.Repo != "" && !repoRe.MatchString(src.Repo) {
+			return fmt.Errorf("source %s: repo %q is not owner/name", src.Name, src.Repo)
+		}
 		repoPath := src.Path
 		if !filepath.IsAbs(repoPath) {
 			repoPath = filepath.Join(baseDir, repoPath)
@@ -89,8 +105,11 @@ func run(sourcesPath, outDir string) error {
 			return err
 		}
 
+		version := describeTag(repoPath, commit)
+
 		ms := content.ManifestSource{
 			Name:   src.Name,
+			Repo:   src.Repo,
 			Ref:    src.Ref,
 			Commit: commit,
 			Lang:   src.Lang,
@@ -98,11 +117,12 @@ func run(sourcesPath, outDir string) error {
 		}
 
 		type docPage struct {
-			project string
-			source  string
-			slug    string
-			title   string
-			body    string
+			project     string
+			source      string
+			slug        string
+			title       string
+			description string
+			body        string
 		}
 		var pages []docPage
 
@@ -135,19 +155,19 @@ func run(sourcesPath, outDir string) error {
 				if slug == "" {
 					return fmt.Errorf("%s: %s: filename yields an empty slug", src.Name, name)
 				}
-				title := meta["title"]
-				if title == "" {
-					title = firstHeading(body)
-				}
-				if title == "" {
-					title = slug
-				}
+				// The page template renders the title as the h1, so a
+				// leading "# Title" (which GitHub readers need) would
+				// show twice.
+				heading, body := dropLeadingTitle(body)
+				title := cmp.Or(meta["title"], heading, firstHeading(body), slug)
+				description := cmp.Or(meta["description"], content.FirstParagraph(body))
 				pages = append(pages, docPage{
-					project: proj.Slug,
-					source:  name,
-					slug:    slug,
-					title:   title,
-					body:    string(body),
+					project:     proj.Slug,
+					source:      name,
+					slug:        slug,
+					title:       title,
+					description: truncateDescription(description, descriptionMax),
+					body:        string(body),
 				})
 			}
 			return nil
@@ -174,7 +194,7 @@ func run(sourcesPath, outDir string) error {
 			}
 			seenProject[proj.Slug] = src.Name
 
-			mp := content.ManifestProject{Slug: proj.Slug, Docs: []content.ManifestDoc{}}
+			mp := content.ManifestProject{Slug: proj.Slug, Version: version, Docs: []content.ManifestDoc{}}
 			seenSlug := map[string]bool{}
 			for _, page := range pages {
 				if page.project != proj.Slug {
@@ -187,10 +207,11 @@ func run(sourcesPath, outDir string) error {
 				file := path.Join("docs", proj.Slug, page.slug+".md")
 				docFiles[file] = page.body
 				mp.Docs = append(mp.Docs, content.ManifestDoc{
-					Slug:   page.slug,
-					Title:  page.title,
-					File:   file,
-					Source: page.source,
+					Slug:        page.slug,
+					Title:       page.title,
+					Description: page.description,
+					File:        file,
+					Source:      page.source,
 				})
 			}
 			ms.Projects = append(ms.Projects, mp)
@@ -203,15 +224,99 @@ func run(sourcesPath, outDir string) error {
 	return writeOutput(outDir, &manifest, snippetFiles, docFiles)
 }
 
-// firstHeading returns the text of the first "# " line, the title fallback
-// for docs without front matter.
+// dropLeadingTitle removes a leading ATX level-1 heading ("# Title"), and
+// the blank lines after it, from body. It returns the heading's text and
+// the rest; a body that does not open with one comes back unchanged with
+// an empty title.
+func dropLeadingTitle(body []byte) (string, []byte) {
+	rest := skipBlankLines(body)
+	line, after, _ := bytes.Cut(rest, []byte("\n"))
+	title, ok := atxH1(string(line))
+	if !ok {
+		return "", body
+	}
+	return title, skipBlankLines(after)
+}
+
+func skipBlankLines(b []byte) []byte {
+	for len(b) > 0 {
+		line, after, _ := bytes.Cut(b, []byte("\n"))
+		if len(bytes.TrimSpace(line)) > 0 {
+			break
+		}
+		b = after
+	}
+	return b
+}
+
+// atxH1 reports whether line is an ATX level-1 heading and returns its
+// text, without the optional closing run of '#'.
+func atxH1(line string) (string, bool) {
+	line = strings.TrimRight(line, "\r")
+	trimmed := strings.TrimLeft(line, " ")
+	if len(line)-len(trimmed) > 3 {
+		return "", false // indented code
+	}
+	if trimmed != "#" && !strings.HasPrefix(trimmed, "# ") && !strings.HasPrefix(trimmed, "#\t") {
+		return "", false
+	}
+	text := strings.TrimSpace(trimmed[1:])
+	if closed := strings.TrimRight(text, "#"); closed == "" || strings.HasSuffix(closed, " ") || strings.HasSuffix(closed, "\t") {
+		text = strings.TrimSpace(closed)
+	}
+	return text, true
+}
+
+// firstHeading returns the text of the first "# " heading outside fenced
+// code, the last title fallback before the slug.
 func firstHeading(body []byte) string {
+	var fence string // the open fence's marker run, "" outside code
 	for line := range strings.SplitSeq(string(body), "\n") {
-		if after, ok := strings.CutPrefix(strings.TrimSpace(line), "# "); ok {
-			return strings.TrimSpace(after)
+		line = strings.TrimRight(line, "\r")
+		trimmed := strings.TrimLeft(line, " ")
+		if len(line)-len(trimmed) > 3 {
+			continue
+		}
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) && strings.TrimSpace(strings.TrimLeft(trimmed, fence[:1])) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if run := fenceRun(trimmed); run != "" {
+			fence = run
+			continue
+		}
+		if title, ok := atxH1(line); ok {
+			return title
 		}
 	}
 	return ""
+}
+
+// fenceRun returns the opening marker of a code fence (three or more '`'
+// or '~'), or "" when line does not open one.
+func fenceRun(line string) string {
+	for _, marker := range []string{"`", "~"} {
+		run := line[:len(line)-len(strings.TrimLeft(line, marker))]
+		if len(run) >= 3 {
+			return run
+		}
+	}
+	return ""
+}
+
+// truncateDescription shortens s to at most limit runes, cutting at a word
+// boundary and marking the cut with an ellipsis.
+func truncateDescription(s string, limit int) string {
+	if utf8.RuneCountInString(s) <= limit {
+		return s
+	}
+	cut := string([]rune(s)[:limit-1])
+	if before, _, found := strings.CutLast(cut, " "); found && before != "" {
+		cut = before
+	}
+	return strings.TrimRight(cut, " ,;:.") + "…"
 }
 
 // writeOutput fully rebuilds the generated portions of the content tree:

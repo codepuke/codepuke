@@ -2,6 +2,7 @@
   "sources": [
     {
       "name": "gobspect",
+      "repo": "codepuke/gobspect",
       "path": "../gobspect",
       "ref": "main",
       "lang": "go",
@@ -12,6 +13,7 @@
     },
     {
       "name": "gobspect-mcp",
+      "repo": "codepuke/gobspect-mcp",
       "path": "../gobspect-mcp",
       "ref": "main",
       "lang": "go",
@@ -21,6 +23,7 @@
     },
     {
       "name": "gobts",
+      "repo": "codepuke/gobts",
       "path": "../gobts",
       "ref": "main",
       "lang": "typescript",
@@ -30,6 +33,7 @@
     },
     {
       "name": "pygob",
+      "repo": "codepuke/pygob",
       "path": "../pygob",
       "ref": "main",
       "lang": "python",
@@ -39,6 +43,7 @@
     },
     {
       "name": "gobdotnet",
+      "repo": "codepuke/gobdotnet",
       "path": "../gobdotnet",
       "ref": "main",
       "lang": "csharp",

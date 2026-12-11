@@ -24,6 +24,16 @@ func resolveCommit(path, ref string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// describeTag returns the newest tag reachable from commit, or "" when the
+// repository has none: the project version the site shows.
+func describeTag(path, commit string) string {
+	out, err := exec.Command("git", "-C", path, "describe", "--tags", "--abbrev=0", commit).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // forEachFile streams every tracked regular file at commit, via git archive,
 // without touching the worktree.
 func forEachFile(repoPath, commit string, fn func(name string, data []byte) error) error {

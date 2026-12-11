@@ -44,6 +44,25 @@ func TestParseFrontMatter(t *testing.T) {
 			wantBody: "body\r\n",
 		},
 
+		{
+			name:     "double-quoted value",
+			in:       "---\ntitle: \"gq: a jq for gob streams\"\n---\nbody\n",
+			wantMeta: map[string]string{"title": "gq: a jq for gob streams"},
+			wantBody: "body\n",
+		},
+		{
+			name:     "escaped quote inside double quotes",
+			in:       "---\ntitle: \"the \\\"q\\\" flag\"\n---\nbody\n",
+			wantMeta: map[string]string{"title": `the "q" flag`},
+			wantBody: "body\n",
+		},
+		{
+			name:     "single-quoted value",
+			in:       "---\ntitle: 'it''s here'\n---\nbody\n",
+			wantMeta: map[string]string{"title": "it's here"},
+			wantBody: "body\n",
+		},
+
 		// invalid
 		{
 			name:    "unterminated block",
@@ -74,6 +93,18 @@ func TestParseFrontMatter(t *testing.T) {
 			in:       "body\n---\nmore\n",
 			wantMeta: map[string]string{},
 			wantBody: "body\n---\nmore\n",
+		},
+		{
+			name:     "unmatched quotes kept",
+			in:       "---\ntitle: \"half'\nother: \"\n---\nbody\n",
+			wantMeta: map[string]string{"title": `"half'`, "other": `"`},
+			wantBody: "body\n",
+		},
+		{
+			name:     "inner quotes kept",
+			in:       "---\ntitle: say \"hi\"\n---\nbody\n",
+			wantMeta: map[string]string{"title": `say "hi"`},
+			wantBody: "body\n",
 		},
 		{
 			name:     "empty value",

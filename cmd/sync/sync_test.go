@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -73,7 +75,8 @@ func TestSync(t *testing.T) {
 	goRepo := initRepo(t, map[string]string{
 		"demo.go":             goFixture,
 		"docs/00-overview.md": "---\ntitle: Overview\n---\nThe overview body.\n",
-		"docs/01-usage.md":    "# Using The Library\n\nUsage body.\n",
+		"docs/01-usage.md":    "# Using The Library\n\nUsage body, the first\nparagraph.\n\nMore.\n",
+		"docs/02-quoted.md":   "---\ntitle: \"gq: a jq for gob streams\"\ndescription: Set by hand.\n---\n# gq\n\nBody.\n",
 		"README.md":           "# not docs\n",
 	})
 	pyRepo := initRepo(t, map[string]string{
@@ -82,7 +85,7 @@ func TestSync(t *testing.T) {
 
 	base := t.TempDir()
 	sourcesPath := writeSources(t, base, sourcesFile{Sources: []sourceSpec{
-		{Name: "gorepo", Path: goRepo, Ref: "HEAD", Lang: "go",
+		{Name: "gorepo", Repo: "codepuke/gorepo", Path: goRepo, Ref: "HEAD", Lang: "go",
 			Projects: []projectSpec{{Slug: "gorepo", Docs: "docs"}}},
 		{Name: "pyrepo", Path: pyRepo, Ref: "HEAD", Lang: "python"},
 	}})
@@ -105,8 +108,13 @@ func TestSync(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "The overview body.\n", string(overview))
 
-		_, err = os.Stat(filepath.Join(out, "docs", "gorepo", "usage.md"))
+		usage, err := os.ReadFile(filepath.Join(out, "docs", "gorepo", "usage.md"))
 		require.NoError(t, err)
+		assert.Equal(t, "Usage body, the first\nparagraph.\n\nMore.\n", string(usage), "leading h1 dropped")
+
+		quoted, err := os.ReadFile(filepath.Join(out, "docs", "gorepo", "quoted.md"))
+		require.NoError(t, err)
+		assert.Equal(t, "Body.\n", string(quoted), "leading h1 dropped even with a front matter title")
 	})
 
 	t.Run("manifest records order, titles, and commits", func(t *testing.T) {
@@ -119,13 +127,19 @@ func TestSync(t *testing.T) {
 		assert.Equal(t, "HEAD", gorepo.Ref)
 		assert.Len(t, gorepo.Commit, 40)
 		assert.Equal(t, []string{"encode-struct"}, gorepo.Topics)
+		assert.Equal(t, "codepuke/gorepo", gorepo.Repo)
 		require.Len(t, gorepo.Projects, 1)
+		assert.Empty(t, gorepo.Projects[0].Version, "an untagged repo has no version")
 		docs := gorepo.Projects[0].Docs
-		require.Len(t, docs, 2)
+		require.Len(t, docs, 3)
 		assert.Equal(t, "overview", docs[0].Slug)
 		assert.Equal(t, "Overview", docs[0].Title, "front matter title wins")
+		assert.Equal(t, "The overview body.", docs[0].Description)
 		assert.Equal(t, "usage", docs[1].Slug)
-		assert.Equal(t, "Using The Library", docs[1].Title, "first heading fallback")
+		assert.Equal(t, "Using The Library", docs[1].Title, "leading heading fallback")
+		assert.Equal(t, "Usage body, the first paragraph.", docs[1].Description, "first paragraph as plain text")
+		assert.Equal(t, "gq: a jq for gob streams", docs[2].Title, "quotes stripped")
+		assert.Equal(t, "Set by hand.", docs[2].Description, "front matter description wins")
 		assert.Equal(t, "docs/00-overview.md", docs[0].Source)
 	})
 
@@ -178,6 +192,99 @@ func TestSyncRefPinning(t *testing.T) {
 	assert.True(t, os.IsNotExist(err), "content newer than the pinned tag is not")
 }
 
+func TestSyncVersion(t *testing.T) {
+	t.Parallel()
+
+	repo := initRepo(t, map[string]string{"docs/00-overview.md": "Overview.\n"})
+	git := func(args ...string) {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput()
+		require.NoError(t, err, "git %v: %s", args, out)
+	}
+	git("-c", "tag.gpgSign=false", "tag", "-m", "v0.2.0", "v0.2.0")
+	writeRepoFiles(t, repo, map[string]string{"docs/01-more.md": "More.\n"})
+	git("add", "-A")
+	git("commit", "-q", "-m", "after the tag")
+
+	base := t.TempDir()
+	sourcesPath := writeSources(t, base, sourcesFile{Sources: []sourceSpec{
+		{Name: "repo", Path: repo, Ref: "HEAD", Lang: "go",
+			Projects: []projectSpec{{Slug: "a", Docs: "docs"}, {Slug: "b"}}},
+	}})
+	out := filepath.Join(base, "content")
+	require.NoError(t, run(sourcesPath, out))
+
+	m, err := content.LoadManifest(os.DirFS(out))
+	require.NoError(t, err)
+	require.Len(t, m.Sources[0].Projects, 2)
+	assert.Equal(t, "v0.2.0", m.Sources[0].Projects[0].Version, "newest tag reachable from the synced commit")
+	assert.Equal(t, "v0.2.0", m.Sources[0].Projects[1].Version, "projects sharing a repo share its version")
+}
+
+func TestDropLeadingTitle(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, in, wantTitle, wantBody string
+	}{
+		// valid
+		{"plain", "# Title\n\nbody\n", "Title", "body\n"},
+		{"blank lines first", "\n\n# Title\nbody\n", "Title", "body\n"},
+		{"closing hashes", "# Title ##\n\nbody\n", "Title", "body\n"},
+		{"hash in text kept", "# Port to C#\n\nbody\n", "Port to C#", "body\n"},
+		{"indented up to three", "   # Title\nbody\n", "Title", "body\n"},
+		{"crlf", "# Title\r\n\r\nbody\r\n", "Title", "body\r\n"},
+		{"only a heading", "# Title\n", "Title", ""},
+
+		// not a leading h1
+		{"h2 first", "## Section\n\nbody\n", "", "## Section\n\nbody\n"},
+		{"text first", "intro\n\n# Title\n", "", "intro\n\n# Title\n"},
+		{"no space", "#hashtag\n", "", "#hashtag\n"},
+		{"indented code", "    # code\n", "", "    # code\n"},
+		{"empty", "", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			title, body := dropLeadingTitle([]byte(tt.in))
+			assert.Equal(t, tt.wantTitle, title)
+			assert.Equal(t, tt.wantBody, string(body))
+		})
+	}
+}
+
+func TestFirstHeading(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, in, want string
+	}{
+		{"after text", "intro\n\n# Title\n", "Title"},
+		{"skips backtick fence", "```sh\n# a comment\n```\n\n# Real\n", "Real"},
+		{"skips tilde fence", "~~~\n# a comment\n~~~\n# Real\n", "Real"},
+		{"longer closing fence", "````\n```\n# inside\n````\n# Real\n", "Real"},
+		{"unclosed fence", "```\n# inside\n", ""},
+		{"h2 is not a title", "## Section\n", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, firstHeading([]byte(tt.in)))
+		})
+	}
+}
+
+func TestTruncateDescription(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "short", truncateDescription("short", 10))
+	assert.Equal(t, "exactly 10", truncateDescription("exactly 10", 10))
+	assert.Equal(t, "cut at a…", truncateDescription("cut at a word, boundary", 12))
+	assert.Equal(t, "unbrokenl…", truncateDescription("unbrokenlongword", 10))
+	got := truncateDescription(strings.Repeat("ü ", 200), 160)
+	assert.LessOrEqual(t, utf8.RuneCountInString(got), 160)
+}
+
 func TestSyncErrors(t *testing.T) {
 	t.Parallel()
 
@@ -203,6 +310,17 @@ func TestSyncErrors(t *testing.T) {
 		}})
 		err := run(sourcesPath, filepath.Join(base, "content"))
 		require.ErrorContains(t, err, `unknown lang "ruby"`)
+	})
+
+	t.Run("bad repo", func(t *testing.T) {
+		t.Parallel()
+		repo := initRepo(t, map[string]string{"a.go": "package a\n"})
+		base := t.TempDir()
+		sourcesPath := writeSources(t, base, sourcesFile{Sources: []sourceSpec{
+			{Name: "a", Repo: "https://github.com/codepuke/a", Path: repo, Ref: "HEAD", Lang: "go"},
+		}})
+		err := run(sourcesPath, filepath.Join(base, "content"))
+		require.ErrorContains(t, err, "is not owner/name")
 	})
 
 	t.Run("bad ref", func(t *testing.T) {
