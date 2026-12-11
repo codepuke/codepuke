@@ -114,10 +114,12 @@ One `documents` table serves everything, discriminated by `kind`:
 - `doc` - authored in a sibling repo under `docs/`, synced in, read-only in the
   web UI, upserted by `codepuke sync-db` on deploy.
 
-Columns include `slug`, `title`, `author`, `body_md`, `body_html`,
-`render_version`, `published_at`, `updated_at`, and a nullable `version` for
-versioned docs. Categories are a join table. There are no comments and no
-comment schema.
+Columns include `slug`, `title`, `description`, `author`, `body_md`,
+`body_html`, `render_version`, `published_at`, `updated_at`, and a nullable
+`version` for versioned docs. Categories are a join table. There are no
+comments and no comment schema. Projects carry `position` (display order)
+and `role` (`library // go`), and sync-db sets their `version` from the
+newest tag sync found.
 
 Bumping the render pipeline means bumping `render_version` and running
 `codepuke reflow`, which re-renders every row below the current version.
