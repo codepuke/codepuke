@@ -117,6 +117,30 @@ a:hover { color: var(--color-accent); }
 
 h1, h2, h3, h4, p, ul, ol, figure { margin: 0; }
 
+/* 3.1 skip link: off screen until a keyboard user tabs to it */
+.skip-link {
+  position: absolute;
+  left: var(--page-pad);
+  top: calc(-1 * var(--sp-8));
+  z-index: 2;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  padding: var(--sp-2) var(--sp-4);
+  font: 700 var(--fs-kicker) var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: var(--track-label);
+}
+.skip-link:focus { top: var(--sp-2); }
+.skip-link:hover { color: var(--color-on-accent); }
+
+/* project role label: cards, the home aside */
+.role {
+  font-size: var(--fs-micro);
+  text-transform: uppercase;
+  letter-spacing: var(--track-label);
+  color: var(--color-ink-muted);
+}
+
 .kicker {
   font-size: var(--fs-kicker);
   text-transform: uppercase;
@@ -507,6 +531,7 @@ pre.chroma, .chroma pre {
   display: block;
   font: 700 var(--fs-title) var(--font-mono);
 }
+.aside-projects .role { margin-top: var(--sp-1); }
 .aside-projects .desc {
   color: var(--color-ink-muted);
   font-size: var(--fs-meta);
@@ -618,6 +643,10 @@ scroll-box[data-overflow]::after {
 
 /* 4d. docs navigation */
 .docs-nav .docs-project {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-2);
   font-weight: 700;
   border-bottom: var(--bw-rule) solid var(--color-ink);
   padding-bottom: var(--sp-3);
@@ -635,6 +664,29 @@ scroll-box[data-overflow]::after {
   color: var(--color-ink-muted);
   margin: var(--sp-4) 0 var(--sp-2);
 }
+.docs-nav > .nav-group:first-child { margin-top: 0; }
+
+/* the project switcher: the family's projects as chips above the project
+   row; the current one in accent */
+.docs-family {
+  list-style: none;
+  margin: 0 0 var(--sp-4);
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.docs-family a {
+  display: block;
+  border: var(--bw-hairline) solid var(--color-border);
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-micro);
+  line-height: var(--lh-tight);
+  color: var(--color-ink-muted);
+}
+.docs-family a:hover,
+.docs-family a.on { color: var(--color-accent); border-color: var(--color-accent); }
+.docs-family a.on { font-weight: 700; }
 .docs-nav .nav-item {
   display: flex;
   gap: var(--sp-3);
@@ -693,6 +745,33 @@ scroll-box[data-overflow]::after {
 }
 .docs-toc .docs-nav { padding: var(--sp-4); border: var(--bw-hairline) solid var(--color-border); border-top: none; }
 
+/* the docs pager: previous and next page in nav order, after the article */
+.docs-pager {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+  max-width: var(--prose-max);
+  margin-top: var(--sp-7);
+  padding-top: var(--sp-5);
+  border-top: var(--bw-rule) solid var(--color-ink);
+}
+.docs-pager a {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  border: var(--bw-hairline) solid var(--color-border);
+  padding: var(--sp-3) var(--sp-4);
+}
+.docs-pager a:hover { border-color: var(--color-accent); }
+.docs-pager .pager-next { grid-column: 2; text-align: right; }
+.docs-pager .pager-dir {
+  font-size: var(--fs-micro);
+  text-transform: uppercase;
+  letter-spacing: var(--track-label);
+  color: var(--color-ink-muted);
+}
+.docs-pager .pager-title { font: 700 var(--fs-title) / var(--lh-tight) var(--font-mono); }
+
 /* 4e. footnotes */
 .footnote-ref {
   font: var(--fs-micro) var(--font-mono);
@@ -743,6 +822,7 @@ scroll-box[data-overflow]::after {
   letter-spacing: var(--track-display);
 }
 .notfound p { margin-top: var(--sp-4); color: var(--color-ink-muted); }
+.notfound a { color: var(--color-accent); text-decoration: underline; }
 
 .home-intro { margin-bottom: var(--sp-7); }
 .home-intro .kicker { margin-top: var(--sp-2); }

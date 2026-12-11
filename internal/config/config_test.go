@@ -48,6 +48,7 @@ func TestParse(t *testing.T) {
 				"LOG_LEVEL":    "debug",
 				"LOG_FORMAT":   "json",
 				"BASE_URL":     "https://dev.codepuke.com/",
+				"NOINDEX":      "true",
 			},
 			want: config.Config{
 				Addr:        ":9999",
@@ -55,6 +56,18 @@ func TestParse(t *testing.T) {
 				LogLevel:    slog.LevelDebug,
 				LogFormat:   "json",
 				BaseURL:     "https://dev.codepuke.com",
+				NoIndex:     true,
+			},
+		},
+		{
+			name: "NOINDEX false",
+			env:  map[string]string{"DATABASE_URL": "postgres://u:p@localhost/db", "NOINDEX": "0"},
+			want: config.Config{
+				Addr:        ":8080",
+				DatabaseURL: "postgres://u:p@localhost/db",
+				LogLevel:    slog.LevelInfo,
+				LogFormat:   "text",
+				BaseURL:     "https://codepuke.com",
 			},
 		},
 
@@ -71,6 +84,14 @@ func TestParse(t *testing.T) {
 				"LOG_LEVEL":    "shouty",
 			},
 			wantErr: "LOG_LEVEL",
+		},
+		{
+			name: "bad NOINDEX",
+			env: map[string]string{
+				"DATABASE_URL": "postgres://u:p@localhost/db",
+				"NOINDEX":      "please",
+			},
+			wantErr: "NOINDEX must be a boolean",
 		},
 		{
 			name: "bad LOG_FORMAT",

@@ -97,7 +97,7 @@ func serve() error {
 		return err
 	}
 
-	deps := web.Deps{Store: st, Content: contentfs.FS, BaseURL: cfg.BaseURL}
+	deps := web.Deps{Store: st, Content: contentfs.FS, BaseURL: cfg.BaseURL, NoIndex: cfg.NoIndex}
 	if cfg.AuthEnabled() {
 		deps.Auth, err = auth.New(auth.Options{
 			Issuer:       cfg.OIDCIssuer,

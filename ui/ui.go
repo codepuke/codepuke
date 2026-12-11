@@ -4,7 +4,10 @@
 package ui
 
 import (
+	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"time"
@@ -17,6 +20,59 @@ var staticFiles embed.FS
 
 // StaticFS serves /static/*: the stylesheet and the JS inventory.
 var StaticFS, _ = fs.Sub(staticFiles, "static")
+
+// assetVersions maps each static file to a short hash of its content,
+// computed once at startup. Asset puts it in the URL, so a deploy that
+// changes the stylesheet changes its URL and no cache pairs new HTML with
+// old CSS.
+var assetVersions = hashStatic(StaticFS)
+
+func hashStatic(fsys fs.FS) map[string]string {
+	versions := map[string]string{}
+	_ = fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(fsys, name)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(data)
+		versions[name] = hex.EncodeToString(sum[:6])
+		return nil
+	})
+	return versions
+}
+
+// Asset returns the URL of a static file, versioned by its content hash:
+// /static/site.css?v=<hash>.
+func Asset(name string) string {
+	if v, ok := assetVersions[name]; ok {
+		return "/static/" + name + "?v=" + v
+	}
+	return "/static/" + name
+}
+
+// SiteDescription describes pages that have no description of their own.
+const SiteDescription = "dated records on the gob wire format, and docs for gobspect, gq, gobspect-mcp and the gob ports"
+
+// Page is what the layout needs to know about the request it renders:
+// the page's canonical URL, empty for pages that have none (errors).
+type Page struct {
+	CanonicalURL string
+}
+
+type pageKey struct{}
+
+// WithPage attaches the request's Page to ctx for the layout.
+func WithPage(ctx context.Context, p Page) context.Context {
+	return context.WithValue(ctx, pageKey{}, p)
+}
+
+func pageFrom(ctx context.Context) Page {
+	p, _ := ctx.Value(pageKey{}).(Page)
+	return p
+}
 
 // Offset renders a record row's positional offset (design-system.md 3.5):
 // position times 0x40, page-local, pure presentation.
@@ -36,10 +92,11 @@ func Date(t time.Time) string {
 }
 
 // ProjectCard pairs a project row with its resolved open link: the first
-// docs page when the project has docs, else the repository.
+// docs page when the project has docs (HasDocs), else the repository.
 type ProjectCard struct {
 	Project store.Project
 	OpenURL string
+	HasDocs bool
 }
 
 // FamilyGroup is one family with its projects, query-ordered.
@@ -71,12 +128,51 @@ type DocsNavItem struct {
 	Sections []DocSection
 }
 
+// DocsProject is one entry of the docs project switcher: a project of the
+// current project's family, linking its docs.
+type DocsProject struct {
+	Name    string
+	URL     string
+	Current bool
+}
+
 // DocsNavModel feeds the docs nav partial, which renders twice per page
-// (design-system.md 4d).
+// (design-system.md 4d). Family and Projects feed the project switcher;
+// RepoURL, when set, puts the GitHub mark on the project row.
 type DocsNavModel struct {
 	ProjectName string
 	Version     string
+	RepoURL     string
+	Family      string
+	Projects    []DocsProject
 	Items       []DocsNavItem
+}
+
+// PagerLink is one side of the docs pager.
+type PagerLink struct {
+	Num   string // the nav number, NavNum
+	Title string
+	URL   string
+}
+
+// Prev returns the page before the active one in nav order, or nil.
+func (n DocsNavModel) Prev() *PagerLink { return n.pagerLink(-1) }
+
+// Next returns the page after the active one in nav order, or nil.
+func (n DocsNavModel) Next() *PagerLink { return n.pagerLink(1) }
+
+func (n DocsNavModel) pagerLink(step int) *PagerLink {
+	for i, item := range n.Items {
+		if !item.Active {
+			continue
+		}
+		j := i + step
+		if j < 0 || j >= len(n.Items) {
+			return nil
+		}
+		return &PagerLink{Num: NavNum(j), Title: n.Items[j].Title, URL: n.Items[j].URL}
+	}
+	return nil
 }
 
 // AdminEditor feeds the article editor. The three states the admin board

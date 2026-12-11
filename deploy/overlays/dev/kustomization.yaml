@@ -46,8 +46,9 @@ patches:
       - op: remove
         path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.middlewares
 
-  # Dev-facing base URL and the codepuke-dev Authentik application; the rest
-  # of codepuke-env is inherited.
+  # Dev-facing base URL, noindex so staging never competes with production
+  # in search, and the codepuke-dev Authentik application; the rest of
+  # codepuke-env is inherited.
   - target:
       kind: ConfigMap
       name: codepuke-env
@@ -58,6 +59,7 @@ patches:
         name: codepuke-env
       data:
         BASE_URL: https://dev.codepuke.com
+        NOINDEX: "true"
         OIDC_ISSUER: https://authlayer.cloud/application/o/codepuke-dev/
         OIDC_CLIENT_ID: codepuke-dev
 

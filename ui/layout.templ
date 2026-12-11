@@ -1,27 +1,43 @@
 package ui
 
-templ Layout(title string) {
+import "cmp"
+
+// Layout is the public page frame (design-system.md 3.1). description is
+// the page's summary for search results and link previews; empty falls
+// back to SiteDescription. The canonical URL comes from the request's Page
+// (WithPage), and pages without one (errors) get none.
+templ Layout(title, description string) {
+	{{ description = cmp.Or(description, SiteDescription) }}
+	{{ canonical := pageFrom(ctx).CanonicalURL }}
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ title }</title>
-			<link rel="stylesheet" href="/static/site.css"/>
-			<link rel="icon" type="image/svg+xml" href="/static/favicon.svg"/>
+			<meta name="description" content={ description }/>
+			<meta property="og:title" content={ title }/>
+			<meta property="og:description" content={ description }/>
+			if canonical != "" {
+				<meta property="og:url" content={ canonical }/>
+				<link rel="canonical" href={ templ.URL(canonical) }/>
+			}
+			<link rel="stylesheet" href={ templ.URL(Asset("site.css")) }/>
+			<link rel="icon" type="image/svg+xml" href={ templ.URL(Asset("favicon.svg")) }/>
 			<link rel="alternate" type="application/rss+xml" title="codepuke" href="/rss.xml"/>
-			<script src="/static/site.js" defer></script>
+			<script src={ Asset("site.js") } defer></script>
 		</head>
 		<body>
+			<a class="skip-link" href="#main.content">skip to content</a>
 			<header class="site-header">
 				<a class="site-name" href="/">codepuke</a>
-				<nav>
+				<nav aria-label="site">
 					<a href="/archive">articles</a>
 					<a href="/projects">projects</a>
 					<a href="/rss.xml">rss</a>
 				</nav>
 			</header>
-			<main class="site-main">
+			<main class="site-main" id="main.content">
 				{ children... }
 			</main>
 			<footer class="site-footer">

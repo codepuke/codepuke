@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
-	"maps"
 	"net/http"
 	"slices"
 
@@ -29,9 +28,13 @@ type handlers struct {
 }
 
 func (h *handlers) render(w http.ResponseWriter, r *http.Request, status int, c templ.Component) {
+	var page ui.Page
+	if status == http.StatusOK {
+		page.CanonicalURL = h.baseURL + r.URL.EscapedPath()
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := c.Render(r.Context(), w); err != nil {
+	if err := c.Render(ui.WithPage(r.Context(), page), w); err != nil {
 		slog.Error("render", "path", r.URL.Path, "err", err)
 	}
 }
@@ -65,13 +68,14 @@ func (h *handlers) familyGroups(r *http.Request) ([]ui.FamilyGroup, error) {
 		}
 		group := ui.FamilyGroup{Family: f}
 		for _, p := range projects {
-			open := "/projects"
+			card := ui.ProjectCard{Project: p, OpenURL: "/projects"}
 			if docs, ok := h.docs[p.Slug]; ok {
-				open = "/docs/" + p.Slug + "/" + docs.Docs[0].Slug
+				card.OpenURL = "/docs/" + p.Slug + "/" + docs.Docs[0].Slug
+				card.HasDocs = true
 			} else if p.RepoURL != nil {
-				open = *p.RepoURL
+				card.OpenURL = *p.RepoURL
 			}
-			group.Cards = append(group.Cards, ui.ProjectCard{Project: p, OpenURL: open})
+			group.Cards = append(group.Cards, card)
 		}
 		groups = append(groups, group)
 	}
@@ -142,22 +146,14 @@ func (h *handlers) projects(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, http.StatusOK, ui.ProjectsPage(groups))
 }
 
-// docsIndex sends /docs to the first documented project; there is no
-// designed docs index surface.
+// docsIndex sends /docs to the projects page, whose cards open each
+// project's docs; there is no separate docs index.
 func (h *handlers) docsIndex(w http.ResponseWriter, r *http.Request) {
-	slugs := slices.Sorted(maps.Keys(h.docs))
-	if len(slugs) == 0 {
-		h.notFound(w, r)
-		return
-	}
-	h.docsProjectRedirect(w, r, slugs[0])
+	http.Redirect(w, r, "/projects", http.StatusFound)
 }
 
 func (h *handlers) docsProject(w http.ResponseWriter, r *http.Request) {
-	h.docsProjectRedirect(w, r, r.PathValue("project"))
-}
-
-func (h *handlers) docsProjectRedirect(w http.ResponseWriter, r *http.Request, project string) {
+	project := r.PathValue("project")
 	docs, ok := h.docs[project]
 	if !ok {
 		h.notFound(w, r)
@@ -175,28 +171,68 @@ func (h *handlers) docPage(w http.ResponseWriter, r *http.Request) {
 		h.notFound(w, r)
 		return
 	}
+	nav, project, err := h.docsNav(r, projectSlug, manifestDocs)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	doc, err := h.store.GetDoc(r.Context(), projectSlug, docSlug)
+	if errors.Is(err, store.ErrNotFound) {
+		h.render(w, r, http.StatusNotFound, ui.DocNotFoundPage(nav))
+		return
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
 
-	nav := ui.DocsNavModel{
-		ProjectName: doc.ProjectName,
-		Version:     cmp.Or(deref(doc.Version), ""),
-	}
-	for _, d := range manifestDocs.Docs {
-		item := ui.DocsNavItem{
-			Title:  d.Title,
-			URL:    "/docs/" + projectSlug + "/" + d.Slug,
-			Active: d.Slug == docSlug,
+	nav.Version = cmp.Or(deref(doc.Version), nav.Version)
+	for i := range nav.Items {
+		if nav.Items[i].URL == "/docs/"+projectSlug+"/"+docSlug {
+			nav.Items[i].Active = true
+			nav.Items[i].Sections = extractSections(doc.BodyHTML)
 		}
-		if item.Active {
-			item.Sections = extractSections(doc.BodyHTML)
-		}
-		nav.Items = append(nav.Items, item)
 	}
-	h.render(w, r, http.StatusOK, ui.DocPage(doc, nav))
+	h.render(w, r, http.StatusOK, ui.DocPage(doc, nav, cmp.Or(doc.Description, project.Description)))
+}
+
+// docsNav builds a project's docs navigation with no page active: the
+// manifest's page order, and the project switcher from the project's
+// family. It also returns the project's row, zero when the database does
+// not know the project.
+func (h *handlers) docsNav(r *http.Request, projectSlug string, docs content.ManifestProject) (ui.DocsNavModel, store.Project, error) {
+	nav := ui.DocsNavModel{ProjectName: projectSlug}
+	for _, d := range docs.Docs {
+		nav.Items = append(nav.Items, ui.DocsNavItem{
+			Title: d.Title,
+			URL:   "/docs/" + projectSlug + "/" + d.Slug,
+		})
+	}
+
+	groups, err := h.familyGroups(r)
+	if err != nil {
+		return nav, store.Project{}, err
+	}
+	for _, g := range groups {
+		i := slices.IndexFunc(g.Cards, func(c ui.ProjectCard) bool { return c.Project.Slug == projectSlug })
+		if i < 0 {
+			continue
+		}
+		project := g.Cards[i].Project
+		nav.ProjectName = project.Name
+		nav.Version = deref(project.Version)
+		nav.RepoURL = deref(project.RepoURL)
+		nav.Family = g.Family.Name
+		for _, c := range g.Cards {
+			nav.Projects = append(nav.Projects, ui.DocsProject{
+				Name:    c.Project.Name,
+				URL:     c.OpenURL,
+				Current: c.Project.Slug == projectSlug,
+			})
+		}
+		return nav, project, nil
+	}
+	return nav, store.Project{}, nil
 }
 
 func deref(s *string) string {

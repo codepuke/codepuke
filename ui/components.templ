@@ -60,7 +60,10 @@ templ FamilyLine(f store.Family) {
 
 templ Card(c ProjectCard) {
 	<div class="card">
-		<div class="card-name">{ c.Project.Name }</div>
+		<a class="card-name" href={ templ.URL(c.OpenURL) }>{ c.Project.Name }</a>
+		if c.Project.Role != "" {
+			<div class="role">{ c.Project.Role }</div>
+		}
 		<div class="card-desc">{ c.Project.Description }</div>
 		<div class="card-foot">
 			if c.Project.Version != nil {
@@ -69,7 +72,13 @@ templ Card(c ProjectCard) {
 			if c.Project.RepoURL != nil {
 				@GitHubMark(*c.Project.RepoURL, c.Project.Name)
 			}
-			<a class="card-open" href={ templ.URL(c.OpenURL) }>open</a>
+			<a class="card-open" href={ templ.URL(c.OpenURL) }>
+				if c.HasDocs {
+					docs
+				} else {
+					repo
+				}
+			</a>
 		</div>
 	</div>
 }
@@ -85,13 +94,36 @@ templ GitHubMark(repoURL, projectName string) {
 }
 
 // DocsNav is rendered twice per docs page: once in the sidebar column, once
-// inside the phone contents bar. CSS shows exactly one.
+// inside the phone contents bar. CSS shows exactly one. The project
+// switcher (design-system.md 4d) lists the family's projects above the
+// project row.
 templ DocsNav(nav DocsNavModel) {
 	<nav class="docs-nav" aria-label="documentation">
+		if len(nav.Projects) > 1 {
+			<div class="nav-group">{ "// " + nav.Family }</div>
+			<ul class="docs-family">
+				for _, p := range nav.Projects {
+					<li>
+						<a
+							href={ templ.URL(p.URL) }
+							if p.Current {
+								class="on"
+								aria-current="true"
+							}
+						>{ p.Name }</a>
+					</li>
+				}
+			</ul>
+		}
 		<div class="docs-project">
-			{ nav.ProjectName }
-			if nav.Version != "" {
-				<span class="ver">{ nav.Version }</span>
+			<span>
+				{ nav.ProjectName }
+				if nav.Version != "" {
+					<span class="ver">{ nav.Version }</span>
+				}
+			</span>
+			if nav.RepoURL != "" {
+				@GitHubMark(nav.RepoURL, nav.ProjectName)
 			}
 		</div>
 		for i, item := range nav.Items {
@@ -109,4 +141,26 @@ templ DocsNav(nav DocsNavModel) {
 			}
 		}
 	</nav>
+}
+
+// DocsPager links the previous and next pages in nav order, after the
+// article. Server-rendered; on the first and last page one side is absent.
+templ DocsPager(nav DocsNavModel) {
+	{{ prev, next := nav.Prev(), nav.Next() }}
+	if prev != nil || next != nil {
+		<nav class="docs-pager" aria-label="pager">
+			if prev != nil {
+				<a class="pager-prev" href={ templ.URL(prev.URL) } rel="prev">
+					<span class="pager-dir">{ "← prev // " + prev.Num }</span>
+					<span class="pager-title">{ prev.Title }</span>
+				</a>
+			}
+			if next != nil {
+				<a class="pager-next" href={ templ.URL(next.URL) } rel="next">
+					<span class="pager-dir">{ "next // " + next.Num + " →" }</span>
+					<span class="pager-title">{ next.Title }</span>
+				</a>
+			}
+		</nav>
+	}
 }

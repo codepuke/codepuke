@@ -19,6 +19,7 @@ import (
 
 	"github.com/codepuke/codepuke/internal/store"
 	"github.com/codepuke/codepuke/internal/web"
+	"github.com/codepuke/codepuke/ui"
 )
 
 var (
@@ -123,12 +124,12 @@ func seedFixtures(ctx context.Context) error {
 	select d.id, c.id from documents d, categories c
 	where d.slug = 'second-record' and c.slug = 'wire-format';
 
-	insert into documents (kind, project_id, slug, title, author, body_md, body_html, render_version, published_at)
-	select 'doc', p.id, v.slug, v.title, 'dan wolf', '# md', v.body, 1, now()
+	insert into documents (kind, project_id, slug, title, description, author, body_md, body_html, render_version, published_at)
+	select 'doc', p.id, v.slug, v.title, v.description, 'dan wolf', '# md', v.body, 1, now()
 	from projects p,
-	     (values ('overview', 'Overview', '<p>the overview doc</p>'),
-	             ('streams', 'Reading Streams',
-	              '<h2 id="frames"><a class="offset-anchor" href="#frames">0x01</a> Reading Frames</h2><p>the streams doc</p>')) as v(slug, title, body)
+	     (values ('overview', 'Overview', '', '<p>the overview doc</p>'),
+	             ('streams', 'Reading Streams', 'how streams are read',
+	              '<h2 id="frames"><a class="offset-anchor" href="#frames">0x01</a> Reading Frames</h2><p>the streams doc</p>')) as v(slug, title, description, body)
 	where p.slug = 'gobspect';
 	`
 	_, err := testPool.Exec(ctx, sql)
@@ -157,6 +158,49 @@ func TestHome(t *testing.T) {
 	assert.Contains(t, body, `href="/tags/wire-format"`)
 	assert.Contains(t, body, "gob", "family aside renders")
 	assert.Contains(t, body, "2 records")
+	assert.Contains(t, body, `<div class="role">library // go</div>`, "the aside labels roles")
+	assert.Less(t, strings.Index(body, ">gobspect</a>"), strings.Index(body, ">gobdotnet</a>"), "projects in display order")
+}
+
+func TestLayout(t *testing.T) {
+	t.Parallel()
+
+	_, body := get(t, "/projects")
+	assert.Contains(t, body, `<a class="skip-link" href="#main.content">`)
+	assert.Contains(t, body, `<main class="site-main" id="main.content">`)
+	assert.Contains(t, body, `<nav aria-label="site">`)
+	assert.Contains(t, body, `<meta name="description" content="`+ui.SiteDescription+`">`)
+	assert.Contains(t, body, `<meta property="og:title" content="projects // codepuke">`)
+	assert.Contains(t, body, `<meta property="og:url" content="https://codepuke.example/projects">`)
+	assert.Contains(t, body, `<link rel="canonical" href="https://codepuke.example/projects">`)
+	assert.Regexp(t, `<link rel="stylesheet" href="/static/site.css\?v=[0-9a-f]{12}">`, body)
+	assert.Regexp(t, `<script src="/static/site.js\?v=[0-9a-f]{12}" defer>`, body)
+
+	code, missing := get(t, "/nope")
+	require.Equal(t, http.StatusNotFound, code)
+	assert.NotContains(t, missing, "canonical", "an error page has no canonical URL")
+	assert.NotContains(t, missing, "og:url")
+
+	rec := httptest.NewRecorder()
+	site.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/projects", nil))
+	assert.Empty(t, rec.Header().Get("X-Robots-Tag"), "production is indexable")
+}
+
+func TestNoIndex(t *testing.T) {
+	t.Parallel()
+
+	staging, err := web.New(web.Deps{
+		Store:   testStore,
+		Content: fstest.MapFS{"manifest.json": {Data: []byte(testManifest)}},
+		BaseURL: "https://dev.codepuke.example",
+		NoIndex: true,
+	})
+	require.NoError(t, err)
+	for _, path := range []string{"/", "/docs/gobspect/overview", "/static/site.css", "/nope"} {
+		rec := httptest.NewRecorder()
+		staging.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		assert.Equal(t, "noindex", rec.Header().Get("X-Robots-Tag"), path)
+	}
 }
 
 func TestArticlePage(t *testing.T) {
@@ -211,8 +255,11 @@ func TestProjectsPage(t *testing.T) {
 	assert.Contains(t, body, "6 projects")
 	assert.Contains(t, body, `class="card"`)
 	assert.Contains(t, body, "gobdotnet")
-	assert.Contains(t, body, `href="/docs/gobspect/overview"`, "documented project opens to docs")
-	assert.Contains(t, body, `href="https://github.com/codepuke/gobts"`, "undocumented project opens to repo")
+	assert.Contains(t, body, `<a class="card-name" href="/docs/gobspect/overview">gobspect</a>`, "the name links the docs")
+	assert.Contains(t, body, `<a class="card-open" href="/docs/gobspect/overview">docs</a>`, "documented project opens to docs")
+	assert.Contains(t, body, `<a class="card-open" href="https://github.com/codepuke/gobts">repo</a>`, "undocumented project opens to repo")
+	assert.Contains(t, body, `<div class="role">port // python</div>`)
+	assert.Less(t, strings.Index(body, ">gq</a>"), strings.Index(body, ">pygob</a>"), "projects in display order")
 }
 
 func TestDocsPages(t *testing.T) {
@@ -242,6 +289,40 @@ func TestDocsPages(t *testing.T) {
 		assert.NotContains(t, overview, "nav-sub", "pages without h2s get no outline")
 	})
 
+	t.Run("project switcher and repo link", func(t *testing.T) {
+		t.Parallel()
+		_, body := get(t, "/docs/gobspect/streams")
+		assert.Contains(t, body, `<div class="nav-group">// gob</div>`)
+		assert.Equal(t, 2, countOccurrences(body, `<ul class="docs-family">`), "both nav copies carry the switcher")
+		assert.Contains(t, body, `<a href="/docs/gobspect/overview" class="on" aria-current="true">gobspect</a>`)
+		assert.Contains(t, body, `<a href="https://github.com/codepuke/pygob">pygob</a>`, "an undocumented project links its repo")
+		assert.Less(t, strings.Index(body, ">gobspect</a></li>"), strings.Index(body, ">gobdotnet</a></li>"), "switcher in display order")
+		assert.Contains(t, body, `href="https://github.com/codepuke/gobspect" aria-label="gobspect on GitHub"`)
+	})
+
+	t.Run("pager links neighbours in nav order", func(t *testing.T) {
+		t.Parallel()
+		_, streams := get(t, "/docs/gobspect/streams")
+		assert.Contains(t, streams, `<a class="pager-prev" href="/docs/gobspect/overview" rel="prev">`)
+		assert.Contains(t, streams, `<span class="pager-title">Overview</span>`)
+		assert.NotContains(t, streams, "pager-next", "the last page has no next")
+
+		_, overview := get(t, "/docs/gobspect/overview")
+		assert.Contains(t, overview, `<a class="pager-next" href="/docs/gobspect/streams" rel="next">`)
+		assert.Contains(t, overview, `<span class="pager-dir">next // 01 →</span>`)
+		assert.NotContains(t, overview, "pager-prev", "the first page has no prev")
+	})
+
+	t.Run("doc meta", func(t *testing.T) {
+		t.Parallel()
+		_, body := get(t, "/docs/gobspect/streams")
+		assert.Contains(t, body, `<meta name="description" content="how streams are read">`)
+		assert.Contains(t, body, `<link rel="canonical" href="https://codepuke.example/docs/gobspect/streams">`)
+
+		_, overview := get(t, "/docs/gobspect/overview")
+		assert.Contains(t, overview, `<meta name="description" content="decode-only introspection`, "falls back to the project description")
+	})
+
 	t.Run("project root redirects to first doc", func(t *testing.T) {
 		t.Parallel()
 		rec := httptest.NewRecorder()
@@ -250,20 +331,59 @@ func TestDocsPages(t *testing.T) {
 		assert.Equal(t, "/docs/gobspect/overview", rec.Header().Get("Location"))
 	})
 
-	t.Run("docs index redirects to first documented project", func(t *testing.T) {
+	t.Run("docs index redirects to projects", func(t *testing.T) {
 		t.Parallel()
 		rec := httptest.NewRecorder()
 		site.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs", nil))
 		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, "/projects", rec.Header().Get("Location"))
 	})
 
 	t.Run("unknown project and doc 404", func(t *testing.T) {
 		t.Parallel()
-		code, _ := get(t, "/docs/nope/overview")
+		code, body := get(t, "/docs/nope/overview")
 		assert.Equal(t, http.StatusNotFound, code)
-		code, _ = get(t, "/docs/gobspect/nope")
+		assert.NotContains(t, body, "docs-nav")
+
+		code, body = get(t, "/docs/gobspect/nope")
 		assert.Equal(t, http.StatusNotFound, code)
+		assert.Contains(t, body, "NOT FOUND")
+		assert.Contains(t, body, "no such page in the gobspect docs")
+		assert.Equal(t, 2, countOccurrences(body, `class="docs-nav"`), "a known project keeps its nav")
+		assert.Contains(t, body, `<span>00</span>Overview`)
+		assert.NotContains(t, body, `aria-current="page"`, "no page is active")
 	})
+}
+
+func TestTrailingSlashRedirects(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, path string
+		wantCode   int
+		wantLoc    string
+	}{
+		// valid
+		{"docs root", "/docs/", http.StatusMovedPermanently, "/docs"},
+		{"project", "/docs/gobspect/", http.StatusMovedPermanently, "/docs/gobspect"},
+		{"page", "/docs/gobspect/streams/", http.StatusMovedPermanently, "/docs/gobspect/streams"},
+		{"query kept", "/docs/gobspect/streams/?x=1", http.StatusMovedPermanently, "/docs/gobspect/streams?x=1"},
+
+		// edge: nothing steers a redirect off the site
+		{"escaped slashes stay a path", "/docs/%2F%2Fevil.com/", http.StatusMovedPermanently, "/docs/%2F%2Fevil.com"},
+		// ServeMux cleans the path itself; the target stays on the site
+		{"protocol-relative path stays on the site", "//evil.com/", http.StatusTemporaryRedirect, "/evil.com/"},
+		{"other trailing slashes 404", "/projects/", http.StatusNotFound, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			site.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+			assert.Equal(t, tt.wantCode, rec.Code)
+			assert.Equal(t, tt.wantLoc, rec.Header().Get("Location"))
+		})
+	}
 }
 
 func TestNotFound(t *testing.T) {
@@ -273,6 +393,8 @@ func TestNotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, code)
 	assert.Contains(t, body, "NOT FOUND")
 	assert.Contains(t, body, "0x194")
+	assert.Contains(t, body, `<a href="/">seek to 0x0000</a>`)
+	assert.Contains(t, body, `<a href="/projects">projects</a>`)
 }
 
 func TestStatic(t *testing.T) {
@@ -286,6 +408,9 @@ func TestStatic(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	assert.Contains(t, body, `customElements.define("code-tabs"`)
 	assert.Contains(t, body, `customElements.define("scroll-box"`)
+
+	code, _ = get(t, ui.Asset("site.css"))
+	assert.Equal(t, http.StatusOK, code, "versioned asset URLs resolve")
 }
 
 func TestRSS(t *testing.T) {

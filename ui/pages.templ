@@ -7,7 +7,7 @@ import (
 )
 
 templ Home(articles []store.ArticleSummary, groups []FamilyGroup) {
-	@Layout("codepuke") {
+	@Layout("codepuke", "") {
 		<div class="aside-shell">
 			<div>
 				<div class="home-intro">
@@ -38,6 +38,9 @@ templ Home(articles []store.ArticleSummary, groups []FamilyGroup) {
 						for _, c := range g.Cards {
 							<li>
 								<a class="p-name" href={ templ.URL(c.OpenURL) }>{ c.Project.Name }</a>
+								if c.Project.Role != "" {
+									<div class="role">{ c.Project.Role }</div>
+								}
 								<div class="desc">{ c.Project.Description }</div>
 							</li>
 						}
@@ -49,7 +52,7 @@ templ Home(articles []store.ArticleSummary, groups []FamilyGroup) {
 }
 
 templ ArticlePage(a store.Article) {
-	@Layout(a.Title + " // codepuke") {
+	@Layout(a.Title+" // codepuke", "") {
 		<article class="prose">
 			<div class="kicker article-kicker">{ "article // " + Date(a.PublishedAt) + " // " + a.Author }</div>
 			<h1 class="article-title">{ a.Title }</h1>
@@ -66,7 +69,7 @@ templ ArticlePage(a store.Article) {
 }
 
 templ TagPage(category store.Category, articles []store.ArticleSummary) {
-	@Layout(category.Name + " // codepuke") {
+	@Layout(category.Name+" // codepuke", "") {
 		<div class="kicker">tag</div>
 		<h1 class="index-title">{ category.Name }</h1>
 		<div class="record-rows">
@@ -78,7 +81,7 @@ templ TagPage(category store.Category, articles []store.ArticleSummary) {
 }
 
 templ ArchivePage(years []ArchiveYear) {
-	@Layout("archive // codepuke") {
+	@Layout("archive // codepuke", "") {
 		<div class="kicker">archive</div>
 		<h1 class="index-title">archive</h1>
 		<nav class="seek-row" aria-label="seek">
@@ -99,7 +102,7 @@ templ ArchivePage(years []ArchiveYear) {
 }
 
 templ ProjectsPage(groups []FamilyGroup) {
-	@Layout("projects // codepuke") {
+	@Layout("projects // codepuke", "") {
 		<div class="kicker">projects</div>
 		<h1 class="index-title">projects</h1>
 		for _, g := range groups {
@@ -113,40 +116,68 @@ templ ProjectsPage(groups []FamilyGroup) {
 	}
 }
 
-templ DocPage(doc store.Doc, nav DocsNavModel) {
-	@Layout(doc.Title + " // " + doc.ProjectName + " // codepuke") {
-		<div class="docs-shell">
-			<div class="docs-nav-column">
-				@DocsNav(nav)
-			</div>
-			<div class="docs-content">
-				<details class="docs-toc">
-					<summary>
-						{ "contents // " + nav.ProjectName }
-						if nav.Version != "" {
-							<span class="ver">{ nav.Version }</span>
-						}
-					</summary>
-					@DocsNav(nav)
-				</details>
-				<article class="prose docs-prose">
-					<div class="kicker article-kicker">{ "docs // " + nav.ProjectName }</div>
-					<h1 class="article-title">{ doc.Title }</h1>
-					<div class="prose-body">
-						@templ.Raw(doc.BodyHTML)
-					</div>
-				</article>
-			</div>
-		</div>
+templ DocPage(doc store.Doc, nav DocsNavModel, description string) {
+	@Layout(doc.Title+" // "+nav.ProjectName+" // codepuke", description) {
+		@docsShell(nav) {
+			<article class="prose docs-prose">
+				<div class="kicker article-kicker">{ "docs // " + nav.ProjectName }</div>
+				<h1 class="article-title">{ doc.Title }</h1>
+				<div class="prose-body">
+					@templ.Raw(doc.BodyHTML)
+				</div>
+			</article>
+			@DocsPager(nav)
+		}
 	}
 }
 
-templ NotFoundPage() {
-	@Layout("not found // codepuke") {
-		<div class="notfound">
-			<div class="kicker">{ "0x194 // record does not exist" }</div>
-			<h1>NOT FOUND</h1>
-			<p><a href="/">seek to 0x0000</a></p>
-		</div>
+// DocNotFoundPage is the 404 for a known project's unknown page: the
+// project's docs nav stays, so the reader has a way back in.
+templ DocNotFoundPage(nav DocsNavModel) {
+	@Layout("not found // "+nav.ProjectName+" // codepuke", "") {
+		@docsShell(nav) {
+			@notFound("0x194 // no such page in the " + nav.ProjectName + " docs")
+		}
 	}
+}
+
+// docsShell is the docs sidebar shell (design-system.md 3.3 and 4d): the
+// nav in the left column, and again in the phone contents bar above the
+// content.
+templ docsShell(nav DocsNavModel) {
+	<div class="docs-shell">
+		<div class="docs-nav-column">
+			@DocsNav(nav)
+		</div>
+		<div class="docs-content">
+			<details class="docs-toc">
+				<summary>
+					{ "contents // " + nav.ProjectName }
+					if nav.Version != "" {
+						<span class="ver">{ nav.Version }</span>
+					}
+				</summary>
+				@DocsNav(nav)
+			</details>
+			{ children... }
+		</div>
+	</div>
+}
+
+templ NotFoundPage() {
+	@Layout("not found // codepuke", "") {
+		@notFound("0x194 // record does not exist")
+	}
+}
+
+templ notFound(kicker string) {
+	<div class="notfound">
+		<div class="kicker">{ kicker }</div>
+		<h1>NOT FOUND</h1>
+		<p>
+			<a href="/">seek to 0x0000</a>
+			{ " // " }
+			<a href="/projects">projects</a>
+		</p>
+	</div>
 }

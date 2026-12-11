@@ -16,10 +16,10 @@ templ adminShell(title string) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<meta name="robots" content="noindex"/>
 			<title>{ title }</title>
-			<link rel="stylesheet" href="/static/site.css"/>
-			<link rel="icon" type="image/svg+xml" href="/static/favicon.svg"/>
-			<script src="/static/site.js" defer></script>
-			<script src="/static/admin.js" defer></script>
+			<link rel="stylesheet" href={ templ.URL(Asset("site.css")) }/>
+			<link rel="icon" type="image/svg+xml" href={ templ.URL(Asset("favicon.svg")) }/>
+			<script src={ Asset("site.js") } defer></script>
+			<script src={ Asset("admin.js") } defer></script>
 		</head>
 		<body>
 			{ children... }
@@ -35,7 +35,7 @@ templ adminShell(title string) {
 // session. noGroup distinguishes "not signed in" from "signed in without the
 // authors group".
 templ AdminLoginPage(loginURL string, noGroup bool) {
-	@Layout("admin // codepuke") {
+	@Layout("admin // codepuke", "") {
 		<div class="admin-gate">
 			<div class="kicker">{ "/admin // authentication required" }</div>
 			<h1>AUTHORS ONLY<br/>BEYOND THIS POINT</h1>

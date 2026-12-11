@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/codepuke/codepuke/internal/auth"
@@ -21,8 +22,11 @@ type Deps struct {
 	// Content is the synced content tree; its manifest drives docs
 	// navigation.
 	Content fs.FS
-	// BaseURL is the public origin for absolute links (RSS).
+	// BaseURL is the public origin for absolute links (RSS, canonical
+	// URLs).
 	BaseURL string
+	// NoIndex sends X-Robots-Tag: noindex on every response (staging).
+	NoIndex bool
 	// Auth gates /admin; nil disables the admin surface entirely (its
 	// routes are simply not registered, so everything under it is a 404).
 	Auth *auth.Authenticator
@@ -93,6 +97,19 @@ func New(deps Deps) (http.Handler, error) {
 	mux.HandleFunc("GET /docs", h.docsIndex)
 	mux.HandleFunc("GET /docs/{project}", h.docsProject)
 	mux.HandleFunc("GET /docs/{project}/{slug}", h.docPage)
+	// A trailing slash redirects to the form without it. Each target is
+	// built from the matched path values, never from the raw path, so no
+	// request can steer a redirect off the site (a generic slash-stripper
+	// would turn //evil.com/ into a redirect to //evil.com).
+	mux.HandleFunc("GET /docs/{$}", func(w http.ResponseWriter, r *http.Request) {
+		slashRedirect(w, r, "/docs")
+	})
+	mux.HandleFunc("GET /docs/{project}/{$}", func(w http.ResponseWriter, r *http.Request) {
+		slashRedirect(w, r, "/docs/"+url.PathEscape(r.PathValue("project")))
+	})
+	mux.HandleFunc("GET /docs/{project}/{slug}/{$}", func(w http.ResponseWriter, r *http.Request) {
+		slashRedirect(w, r, "/docs/"+url.PathEscape(r.PathValue("project"))+"/"+url.PathEscape(r.PathValue("slug")))
+	})
 	mux.HandleFunc("GET /rss.xml", h.rss)
 
 	if h.auth != nil {
@@ -109,7 +126,28 @@ func New(deps Deps) (http.Handler, error) {
 	static := http.FileServerFS(staticFS())
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(static)))
 
+	if deps.NoIndex {
+		return noIndex(mux), nil
+	}
 	return mux, nil
+}
+
+// slashRedirect permanently redirects to target, an on-site path, keeping
+// the query.
+func slashRedirect(w http.ResponseWriter, r *http.Request, target string) {
+	if r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	http.Redirect(w, r, target, http.StatusMovedPermanently)
+}
+
+// noIndex asks search engines to skip every response: staging serves the
+// same content as production and must not compete with it.
+func noIndex(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Robots-Tag", "noindex")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func cacheStatic(next http.Handler) http.Handler {

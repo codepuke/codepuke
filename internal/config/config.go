@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
 )
 
@@ -24,6 +25,10 @@ type Config struct {
 	// BaseURL is the site's public origin, from BASE_URL; absolute links
 	// (the RSS feed) derive from it.
 	BaseURL string
+	// NoIndex asks search engines to skip every response (X-Robots-Tag:
+	// noindex), from NOINDEX; staging sets it so it never competes with
+	// production.
+	NoIndex bool
 	// MermaidURL is the kroki-mermaid sidecar base URL, from MERMAID_URL.
 	// Empty means no renderer: diagrams stay highlighted code blocks.
 	MermaidURL string
@@ -63,6 +68,14 @@ func Parse(lookup func(string) (string, bool)) (Config, error) {
 
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
+	}
+
+	if v := env("NOINDEX"); v != "" {
+		noIndex, err := strconv.ParseBool(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("NOINDEX must be a boolean, got %q", v)
+		}
+		cfg.NoIndex = noIndex
 	}
 
 	if err := cfg.LogLevel.UnmarshalText([]byte(cmp.Or(env("LOG_LEVEL"), "info"))); err != nil {
