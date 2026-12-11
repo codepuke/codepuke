@@ -47,7 +47,8 @@ func waitForMermaid(ctx context.Context, kroki *content.KrokiMermaid) error {
 }
 
 // syncDB renders every docs page in the embedded content tree through the
-// pipeline and upserts it, then prunes rows the manifest no longer lists.
+// pipeline and upserts it with its description, records each project's
+// synced version, then prunes rows the manifest no longer lists.
 // Render happens here, at deploy time, never in request handlers.
 func syncDB(ctx context.Context, st *store.Store, pipeline *content.Pipeline) error {
 	manifest, err := content.LoadManifest(contentfs.FS)
@@ -59,12 +60,26 @@ func syncDB(ctx context.Context, st *store.Store, pipeline *content.Pipeline) er
 	var keep []string
 	for _, src := range manifest.Sources {
 		for _, proj := range src.Projects {
+			if len(proj.Docs) > 0 { // a docs-less project need not have a row yet
+				if err := st.SetProjectVersion(ctx, proj.Slug, proj.Version); err != nil {
+					return err
+				}
+			}
 			for _, doc := range proj.Docs {
 				md, html, err := renderDoc(ctx, pipeline, links, src, doc)
 				if err != nil {
 					return err
 				}
-				if err := st.UpsertDoc(ctx, proj.Slug, doc.Slug, doc.Title, string(md), string(html), content.RenderVersion); err != nil {
+				err = st.UpsertDoc(ctx, store.SyncedDoc{
+					ProjectSlug:   proj.Slug,
+					Slug:          doc.Slug,
+					Title:         doc.Title,
+					Description:   doc.Description,
+					BodyMD:        string(md),
+					BodyHTML:      string(html),
+					RenderVersion: content.RenderVersion,
+				})
+				if err != nil {
 					return err
 				}
 				keep = append(keep, proj.Slug+"/"+doc.Slug)

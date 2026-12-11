@@ -94,15 +94,76 @@ func TestSeed(t *testing.T) {
 	projects, err := testStore.ListProjectsByFamily(t.Context(), gob.ID)
 	require.NoError(t, err)
 
-	var slugs []string
+	var slugs, roles []string
 	for _, p := range projects {
 		slugs = append(slugs, p.Slug)
+		roles = append(roles, p.Role)
 		assert.NotEmpty(t, p.Name, "project %s has no name", p.Slug)
 		assert.NotEmpty(t, p.Description, "project %s has no description", p.Slug)
 	}
 	assert.Equal(t,
-		[]string{"gobdotnet", "gobspect", "gobspect-mcp", "gobts", "gq", "pygob"},
-		slugs, "seeded projects, ordered by name")
+		[]string{"gobspect", "gq", "gobspect-mcp", "gobts", "pygob", "gobdotnet"},
+		slugs, "seeded projects, in display order: the library, what is built on it, the ports")
+	assert.Equal(t,
+		[]string{"library // go", "cli // go", "mcp server // go", "port // typescript", "port // python", "port // c#"},
+		roles)
+
+	all, err := testStore.ListProjects(t.Context())
+	require.NoError(t, err)
+	require.Len(t, all, len(projects))
+	assert.Equal(t, "gobspect", all[0].Slug, "ListProjects uses the same order")
+}
+
+func TestSyncWrites(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	t.Run("doc description round trips", func(t *testing.T) {
+		t.Parallel()
+		doc := store.SyncedDoc{
+			ProjectSlug: "pygob", Slug: "store-test-doc", Title: "Store Test",
+			Description: "a page for the store test", BodyMD: "md", BodyHTML: "<p>html</p>", RenderVersion: 2,
+		}
+		require.NoError(t, testStore.UpsertDoc(ctx, doc))
+		t.Cleanup(func() {
+			_, _ = testPool.Exec(context.Background(), `delete from documents where slug = 'store-test-doc'`)
+		})
+
+		got, err := testStore.GetDoc(ctx, "pygob", "store-test-doc")
+		require.NoError(t, err)
+		assert.Equal(t, "a page for the store test", got.Description)
+
+		doc.Description = "changed"
+		require.NoError(t, testStore.UpsertDoc(ctx, doc))
+		got, err = testStore.GetDoc(ctx, "pygob", "store-test-doc")
+		require.NoError(t, err)
+		assert.Equal(t, "changed", got.Description, "an upsert updates the description")
+	})
+
+	t.Run("unknown project", func(t *testing.T) {
+		t.Parallel()
+		err := testStore.UpsertDoc(ctx, store.SyncedDoc{ProjectSlug: "nope", Slug: "x"})
+		require.ErrorContains(t, err, "unknown project")
+		require.ErrorContains(t, testStore.SetProjectVersion(ctx, "nope", "v1"), "unknown project")
+	})
+}
+
+// TestSetProjectVersion is not parallel: it changes a seeded row the seed
+// test reads.
+func TestSetProjectVersion(t *testing.T) {
+	ctx := t.Context()
+	version := func() *string {
+		t.Helper()
+		var v *string
+		require.NoError(t, testPool.QueryRow(ctx, `select version from projects where slug = 'gobts'`).Scan(&v))
+		return v
+	}
+
+	require.NoError(t, testStore.SetProjectVersion(ctx, "gobts", "v1.2.0"))
+	assert.Equal(t, new("v1.2.0"), version())
+
+	require.NoError(t, testStore.SetProjectVersion(ctx, "gobts", ""))
+	assert.Nil(t, version(), "an empty version clears it")
 }
 
 func insertDocument(t *testing.T, kind, slug string, version *string) (int64, error) {

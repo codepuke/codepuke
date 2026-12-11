@@ -48,10 +48,22 @@ type Doc struct {
 	ID          int64   `db:"id"`
 	Slug        string  `db:"slug"`
 	Title       string  `db:"title"`
+	Description string  `db:"description"`
 	BodyHTML    string  `db:"body_html"`
 	Version     *string `db:"version"`
 	ProjectSlug string  `db:"project_slug"`
 	ProjectName string  `db:"project_name"`
+}
+
+// SyncedDoc is one docs page as sync-db writes it.
+type SyncedDoc struct {
+	ProjectSlug   string
+	Slug          string
+	Title         string
+	Description   string
+	BodyMD        string
+	BodyHTML      string
+	RenderVersion int
 }
 
 const articleListSQL = `
@@ -130,7 +142,7 @@ func (s *Store) GetCategory(ctx context.Context, slug string) (Category, error) 
 // GetDoc returns one docs page by project and doc slug, latest version.
 func (s *Store) GetDoc(ctx context.Context, projectSlug, docSlug string) (Doc, error) {
 	rows, err := s.pool.Query(ctx, `
-		select d.id, d.slug, d.title, d.body_html, d.version,
+		select d.id, d.slug, d.title, d.description, d.body_html, d.version,
 		       p.slug as project_slug, p.name as project_name
 		from documents d
 		join projects p on p.id = d.project_id
@@ -147,24 +159,41 @@ func (s *Store) GetDoc(ctx context.Context, projectSlug, docSlug string) (Doc, e
 }
 
 // UpsertDoc writes one synced docs page, keyed by project slug and doc slug.
-func (s *Store) UpsertDoc(ctx context.Context, projectSlug, slug, title, bodyMD, bodyHTML string, renderVersion int) error {
+func (s *Store) UpsertDoc(ctx context.Context, d SyncedDoc) error {
 	tag, err := s.pool.Exec(ctx, `
-		insert into documents (kind, project_id, slug, title, author, body_md, body_html, render_version, published_at)
-		select 'doc', p.id, $2, $3, 'sync', $4, $5, $6, now()
+		insert into documents (kind, project_id, slug, title, description, author, body_md, body_html, render_version, published_at)
+		select 'doc', p.id, $2, $3, $4, 'sync', $5, $6, $7, now()
 		from projects p
 		where p.slug = $1
 		on conflict (kind, project_id, slug, version) do update
 		set title          = excluded.title,
+		    description    = excluded.description,
 		    body_md        = excluded.body_md,
 		    body_html      = excluded.body_html,
 		    render_version = excluded.render_version,
 		    updated_at     = now()`,
-		projectSlug, slug, title, bodyMD, bodyHTML, renderVersion)
+		d.ProjectSlug, d.Slug, d.Title, d.Description, d.BodyMD, d.BodyHTML, d.RenderVersion)
 	if err != nil {
-		return fmt.Errorf("upsert doc %s/%s: %w", projectSlug, slug, err)
+		return fmt.Errorf("upsert doc %s/%s: %w", d.ProjectSlug, d.Slug, err)
 	}
 	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("upsert doc %s/%s: unknown project", projectSlug, slug)
+		return fmt.Errorf("upsert doc %s/%s: unknown project", d.ProjectSlug, d.Slug)
+	}
+	return nil
+}
+
+// SetProjectVersion records the version sync found for a project; an
+// empty version clears it. A project the database does not know is an
+// error, as in UpsertDoc.
+func (s *Store) SetProjectVersion(ctx context.Context, projectSlug, version string) error {
+	tag, err := s.pool.Exec(ctx, `
+		update projects set version = nullif($2, '') where slug = $1`,
+		projectSlug, version)
+	if err != nil {
+		return fmt.Errorf("set project version %s: %w", projectSlug, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("set project version %s: unknown project", projectSlug)
 	}
 	return nil
 }
@@ -185,12 +214,12 @@ func (s *Store) PruneDocs(ctx context.Context, keep []string) (int64, error) {
 	return tag.RowsAffected(), nil
 }
 
-// ListProjects returns every project ordered by name.
+// ListProjects returns every project in display order.
 func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 	rows, err := s.pool.Query(ctx, `
-		select id, family_id, slug, name, description, version, repo_url
+		select `+projectColumns+`
 		from projects
-		order by name`)
+		order by position, name`)
 	if err != nil {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
