@@ -6,51 +6,87 @@
 // data-default attribute (baked in by the renderer for project docs) wins
 // the initial state, and clicks on such pages are never persisted. When a
 // switch changes block heights, the clicked block is scroll-anchored so the
-// reader never loses their place.
+// reader never loses their place. A block with one language stays as the
+// server rendered it: its label row is the caption, and a lone tab would
+// be a control that does nothing. The tabs follow the ARIA tabs pattern:
+// tab and tabpanel roles tied by id, a roving tabindex, and arrow, Home
+// and End keys that move and select.
+let codeTabsCount = 0;
+
 customElements.define("code-tabs", class extends HTMLElement {
   connectedCallback() {
     if (this.querySelector(":scope > .ct-tabs")) return;
     const sections = [...this.querySelectorAll(":scope > section")];
-    if (!sections.length) return;
+    if (sections.length < 2) return;
 
+    const prefix = `ct${++codeTabsCount}`;
     const nav = document.createElement("nav");
     nav.className = "ct-tabs";
     nav.setAttribute("role", "tablist");
-    for (const s of sections) {
+    const tabs = sections.map((s) => {
+      const lang = s.dataset.lang;
       const tab = document.createElement("button");
       tab.type = "button";
+      tab.id = `${prefix}-${lang}-tab`;
       tab.setAttribute("role", "tab");
-      tab.dataset.lang = s.dataset.lang;
-      tab.textContent = s.querySelector(".ct-label")?.textContent ?? s.dataset.lang;
-      tab.addEventListener("click", () => {
-        if (!this.dataset.default) {
-          localStorage.setItem("codepuke:lang", s.dataset.lang);
-        }
-        const top = this.getBoundingClientRect().top;
-        document.dispatchEvent(new CustomEvent("codepuke:lang", { detail: s.dataset.lang }));
-        window.scrollBy(0, this.getBoundingClientRect().top - top);
-      });
+      tab.dataset.lang = lang;
+      tab.textContent = s.querySelector(".ct-label")?.textContent ?? lang;
+      s.id ||= `${prefix}-${lang}`;
+      s.setAttribute("role", "tabpanel");
+      s.setAttribute("aria-labelledby", tab.id);
+      s.tabIndex = 0;
+      tab.setAttribute("aria-controls", s.id);
+      tab.addEventListener("click", () => this.select(lang));
       nav.append(tab);
-    }
+      return tab;
+    });
+    nav.addEventListener("keydown", (e) => {
+      const i = tabs.indexOf(document.activeElement);
+      if (i < 0) return;
+      const next = {
+        ArrowRight: (i + 1) % tabs.length,
+        ArrowLeft: (i - 1 + tabs.length) % tabs.length,
+        Home: 0,
+        End: tabs.length - 1,
+      }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      tabs[next].focus();
+      this.select(tabs[next].dataset.lang);
+    });
     this.prepend(nav);
 
-    const show = (lang) => {
+    this.show = (lang) => {
       const active = sections.some((s) => s.dataset.lang === lang)
         ? lang
         : sections[0].dataset.lang;
       this.dataset.active = active;
       for (const s of sections) s.hidden = s.dataset.lang !== active;
-      for (const tab of nav.children) {
-        tab.setAttribute("aria-selected", String(tab.dataset.lang === active));
+      for (const tab of tabs) {
+        const on = tab.dataset.lang === active;
+        tab.setAttribute("aria-selected", String(on));
+        tab.tabIndex = on ? 0 : -1;
       }
     };
-    document.addEventListener("codepuke:lang", (e) => show(e.detail));
-    show(this.dataset.default || localStorage.getItem("codepuke:lang"));
+    document.addEventListener("codepuke:lang", (e) => this.show(e.detail));
+    this.show(this.dataset.default || localStorage.getItem("codepuke:lang"));
+  }
+
+  // select switches every block on the page to lang, keeping this block
+  // where it is on screen.
+  select(lang) {
+    if (!this.dataset.default) {
+      localStorage.setItem("codepuke:lang", lang);
+    }
+    const top = this.getBoundingClientRect().top;
+    document.dispatchEvent(new CustomEvent("codepuke:lang", { detail: lang }));
+    window.scrollBy(0, this.getBoundingClientRect().top - top);
   }
 });
 
 // 4c. <scroll-box>: toggles data-overflow when a line actually overflows,
-// so CSS can draw the chip and fade. Without JS, native scroll remains.
+// so CSS can draw the chip and fade, and makes the overflowing child
+// focusable so a keyboard can scroll it. Without JS, native scroll remains.
 customElements.define("scroll-box", class extends HTMLElement {
   connectedCallback() {
     const child = this.firstElementChild;
@@ -58,8 +94,10 @@ customElements.define("scroll-box", class extends HTMLElement {
     const measure = () => {
       if (child.scrollWidth > child.clientWidth) {
         this.setAttribute("data-overflow", "");
+        child.tabIndex = 0;
       } else {
         this.removeAttribute("data-overflow");
+        child.removeAttribute("tabindex");
       }
     };
     this.resizeObserver = new ResizeObserver(measure);
