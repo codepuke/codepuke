@@ -13,6 +13,8 @@ gq -index 0 -f stream.gob
 gq -index 2 -format json -f stream.gob
 ```
 
+An index past the end of the stream is an error (exit 1), reported with the number of values the stream actually holds, so a typo never passes for an empty result.
+
 Positions follow **wire order** — the order in which values were written to the stream. That order is not guaranteed to be stable across re-encodings: if the producing program encodes from a Go map or another unordered source, the same data can arrive in a different order next time. Treat `-index` as a way to poke at a specific file, not as a durable identifier for a record.
 
 ## Pagination
@@ -24,46 +26,58 @@ Positions follow **wire order** — the order in which values were written to th
 
 ```sh
 # First 10 results
-gq -limit 10 -f data.gob .Orders.*
+gq -limit 10 -f data.gob '.Orders.*'
 
 # Results 21–30
-gq -offset 20 -limit 10 -f data.gob .Orders.*
+gq -offset 20 -limit 10 -f data.gob '.Orders.*'
 ```
 
 Without `-sort`, pagination follows wire order, with the same stability caveat as `-index`. With `-sort`, `-offset` and `-limit` apply to the **sorted** result set, so pages are stable across invocations as long as the sort keys are unique (or the input is otherwise stable):
 
 ```sh
 # Page 3 of results sorted by date (10 per page)
-gq -sort Date -offset 20 -limit 10 -f data.gob .Orders.*
+gq -sort Date -offset 20 -limit 10 -f data.gob '.Orders.*'
 ```
 
 As a bonus, `-limit` without `-sort` lets gq stop reading the stream early — useful for a quick peek at a huge file.
 
 ## Sorting
 
-`-sort` accepts a single column name or a comma-separated list, and sorts all matches before emitting output. Each entry may take a `:asc` or `:desc` suffix; entries without a suffix use the default direction, which is ascending unless `-sort-desc` is set.
+`-sort` accepts a single sort key or a comma-separated list, and sorts all matches before emitting output. A key is a column name or, more generally, a path into each match written in the query syntax: `Name`, `Address.Zip` for a nested field, or `.` for the match itself. Each entry may take a `:asc` or `:desc` suffix; entries without a suffix use the default direction, which is ascending unless `-sort-desc` is set.
 
 ```sh
 # Sort orders by customer name
-gq -sort Customer -f data.gob .Orders.*
+gq -sort Customer -f data.gob '.Orders.*'
 
 # Multi-key sort: status then date, both descending
-gq -sort Status,Date -sort-desc -f data.gob .Orders.*
+gq -sort Status,Date -sort-desc -f data.gob '.Orders.*'
 
 # Mixed directions: status ascending, date descending
-gq -sort Status,Date:desc -f data.gob .Orders.*
+gq -sort Status,Date:desc -f data.gob '.Orders.*'
 ```
 
-Sorting works with every output format and on match sets produced by both direct struct queries (`.Orders.*`) and field projections (`.Items.*.SKU,Price`).
+Sorting works with every output format and on match sets produced by both direct struct queries (`.Orders.*`) and field projections (`.Items.*.SKU,Price`). Keys apply to the matches, after the query, so a query that yields scalars sorts with `.`:
+
+```sh
+# Nested key: orders by the customer's zip code
+gq -sort Customer.Address.Zip -f data.gob '.Orders.*'
+
+# Scalar matches: every price, cheapest first
+gq -sort . -f data.gob '.Orders.*.Items.*.Price'
+```
+
+A key that matches several values in one match (`Items.*.Price`) sorts by the first of them. A comma inside a filter, as in `Items[SKU=A,B].Qty` or `Items[Note="x,y"].Qty`, is part of the key; every comma outside a filter separates keys, so a map key that contains a comma cannot be a sort key.
+
+Only `:asc` and `:desc` (in any letter case) are directions. Any other colon belongs to the path, where it is an ordinary name character: `-sort Labels.app:tier` sorts by the map key `app:tier`, and `Log[At=12:30].Msg` is one key. A misspelled direction is therefore a path too: `Name:dsc` sorts by a field named `Name:dsc`, which is usually missing. To sort by a key that itself ends in `:asc` or `:desc`, add an explicit direction after it: `Labels.x:desc:asc`.
 
 Two more flags tune comparison behavior:
 
-- `-sort-fold` makes string comparison case-insensitive, using Unicode case folding. This is not locale-aware — it folds characters by Unicode rules, not by any language's collation order.
+- `-sort-fold` makes string comparison case-insensitive under Unicode simple case folding, the folding Go's `strings.EqualFold` uses: `Go`, `GO` and `go` tie, and so do `k` and the Kelvin sign `K`. It is not full case folding — `ß` and `SS` stay distinct — and it is not locale-aware: characters compare by their lower-case code point, not by any language's collation order. It reaches every string a key selects, including strings inside composite keys.
 - `-sort-drop-missing` excludes rows that are missing **all** sort keys. By default such rows are kept and sort as if the key were nil — the lowest rank, so they come first in ascending order and last in descending order.
 
 ```sh
 # Case-insensitive, dropping records without a Name field
-gq -sort Name -sort-fold -sort-drop-missing -f people.gob .People.*
+gq -sort Name -sort-fold -sort-drop-missing -f people.gob '.People.*'
 ```
 
 Note that gob omits zero-valued fields on the wire, so a field that was encoded as `""` or `0` looks identical to one that was never set — both count as missing for `-sort-drop-missing`.
@@ -75,12 +89,14 @@ The three `-sort-*` flags are only meaningful alongside `-sort`; passing one wit
 A sort key can land on values of different kinds — a field that holds a string in one record and a number in another. gq imposes a total ordering across kinds so the sort is always well-defined:
 
 ```
-nil < bool < numeric < string < bytes < opaque < everything else
+nil < bool < number < complex < string < bytes < opaque < struct < map < slice < array
 ```
 
-Within the numeric group, signed integers, unsigned integers, and floats compare by magnitude. Cross-kind numeric comparisons go through `float64`, so very large integers near the limits of `float64` precision (above roughly 2^53) may not compare exactly.
+Within the numeric group, signed integers, unsigned integers, and floats compare by exact magnitude: there is no rounding through `float64`, so integers past 2^53 compare correctly against each other and against floats. `NaN` sorts before every other number. Numbers held in an `any` field sort by value whatever their concrete types, so `1`, `100.0`, `50` and `2.5` come out as `1`, `2.5`, `50`, `100.0`; equal numbers of different types (`5` and `5.0`) order int, uint, float.
 
-Composite values (structs, maps, slices, arrays) compare by their formatted text representation. This is a documented last resort to keep the ordering total — it is rarely a meaningful sort order, so pick a scalar column when you can.
+Opaque values that gobspect decodes as numbers (`big.Int`, `big.Rat`, `big.Float`, decimals) and times sort by the value they encode, not by their text: 9 before 10, and 5 s before 5.5 s. Other opaque values sort by their raw bytes.
+
+Composite values (structs, maps, slices, arrays) compare structurally: structs by type name and then field by field in name order, maps entry by entry in key order, slices and arrays element by element. That keeps the ordering total, but it is rarely a meaningful sort order, so pick a scalar key when you can.
 
 ## Sorting projected columns
 
@@ -99,7 +115,7 @@ So the rule is: whatever name appears in the header row of csv/tsv output is the
 
 ```sh
 # Sort by the second column without holding the stream in memory
-gq -format csv -no-headers -f data.gob .Orders.* | sort -t, -k2
+gq -format csv -no-headers -f data.gob '.Orders.*' | sort -t, -k2
 ```
 
 `-offset`/`-limit` without `-sort` also stream, stopping early once the window is filled.

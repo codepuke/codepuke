@@ -32,10 +32,10 @@ At a glance:
 | `.*` | All elements of a slice, array, or map |
 | `..Field` | Recursive descent: find `Field` at any depth |
 | `[Field!]` | Filter: keep elements where `Field` exists (`[Field!!]`: where it is absent) |
-| `[Field=pattern]` | Filter: glob match (`*` and `?` wildcards); `[Field!=pattern]` negates |
+| `[Field=pattern]` | Filter: glob match (`*`, `?`, and `[a-z]` classes); `[Field!=pattern]` negates |
 | `[Field~pattern]` | Filter: `Field` is a collection containing a string matching the glob; `[Field!~pattern]` negates |
 | `[Field==3.14]` | Filter: numeric/bool comparison (`==`, `<`, `>`, `<=`, `>=`) |
-| `[F1=a]\|[F2=b]` | Filter: OR of multiple conditions |
+| `[F1=a]\|[F2=b]` | Filter: OR of multiple conditions (`\|` binds tighter than chaining) |
 | `A,B,C` | Field projection: a struct subset with only the named fields |
 
 The rest of this page walks through each of these.
@@ -78,7 +78,7 @@ gq -f catalog.gob '..Price'
 gq -f data.gob '..Orders.*.Name'
 ```
 
-Multiple descents compose: `..A..B` finds all `B` fields anywhere within all `A` fields found anywhere in the tree.
+Multiple descents compose: `..A..B` finds all `B` fields anywhere within all `A` fields found anywhere in the tree. Every match is printed once, even a `B` that lies inside several `A`s, or one that a filter after a descent reaches by two routes (in `..B[Status=x]`, a map found as `B` and its own entry keyed `B`).
 
 `..[Filter]` is the wildcard form: it visits every node in the subtree and keeps the ones matching the filter, regardless of their name or type. This shines with heterogeneous data, where different record types share a field name:
 
@@ -93,7 +93,12 @@ gq -f inventory.gob '.Resources.*..[Tags~devops][Status=active]'
 
 ## Filters
 
-Filters appear inside `[…]` after a segment and narrow a slice, array, or map to the elements that match. Several filters in a row AND together; `|` between bracketed filters ORs them.
+Filters appear inside `[…]` after a segment, with no `.` in between. Several filters in a row AND together; `|` between bracketed filters ORs them. What a filter tests depends on where it sits:
+
+- **Right after `*` or `..`**, it tests each node the fan-out produced and keeps the ones that pass: `.Orders.*[Status=shipped]`.
+- **Anywhere else**, it narrows a slice, array, or map to the elements (map values) that pass: `.Orders[Status=shipped]`. Any other node, such as a single struct, is kept or dropped as a whole: `.Order[Status=shipped]` prints `.Order` itself when it passes.
+
+Either way, each candidate is tested as a record: a struct by its field names, a `map[string]T` by its keys. So `.Orders[Status=shipped]` works the same whether `Orders` holds structs or `map[string]any` records.
 
 **Existence and absence.** `[Field!]` keeps elements where `Field` was encoded on the wire; `[Field!!]` keeps elements where it was not. Go's gob format omits zero-valued struct fields, so "present" means the field was non-zero when encoded:
 
@@ -105,7 +110,7 @@ gq -f data.gob '.Orders[Discount!]'
 gq -f data.gob '.Orders[Discount!!]'
 ```
 
-**Glob equality.** `[Field=pattern]` keeps elements where `Field` is a **string** matching the glob pattern; other field types never match. `[Field!=pattern]` negates. `*` matches any run of characters (including none) and `?` matches exactly one:
+**Glob equality.** `[Field=pattern]` keeps elements where `Field` is a **string** matching the glob pattern; other field types, and absent fields, match neither `=` nor `!=`. `[Field!=pattern]` negates. `*` matches any run of characters (including none), and `?` matches exactly one:
 
 | Pattern | Matches |
 |---------|---------|
@@ -116,6 +121,11 @@ gq -f data.gob '.Orders[Discount!!]'
 | `*` | any string, **including the empty string** |
 | `?*` | any **non-empty** string |
 | `ERR_?` | `"ERR_"` followed by exactly one character |
+| `https://*` | any `https://` URL: `*` matches `/` too |
+| `"v[0-9]*"` | `v`, a digit, then anything; `[^0-9]` negates the class |
+| `"\*"` | a literal `*`: `\` makes the next character literal |
+
+Unlike shell globs, `*` crosses `/`, so `[Path=/var/*]` matches `/var/log/app.log` as well as `/var/run`. `?` counts one character, not one byte, so `é` is one; in a string that is not valid UTF-8, each invalid byte is one character and matches only the same byte, never `U+FFFD`. An unquoted pattern ends at the first `]`, so a pattern with a character class must be in double quotes; inside a class, escape a literal `-` or `]` with `\`. A malformed pattern (an unclosed or empty class, a reversed range like `[z-a]`, a trailing `\`) is a query syntax error (exit 2), not a pattern that silently never matches.
 
 ```sh
 gq -f data.gob '.Orders[Status=active]'      # exact match
@@ -144,13 +154,24 @@ gq -f data.gob '.Items[Price>=0.5]'
 gq -f data.gob '.Flags[Enabled==true]'
 ```
 
-Bool literals are case-insensitive (`true`, `True`, `TRUE`); any other word after `==` on a bool is a query syntax error (exit 2). Integer comparisons are exact across the full 64-bit signed and unsigned ranges; floating-point comparison is used only when the field is a float or the literal has float syntax (a `.` or an exponent).
+Bool literals are case-insensitive (`true`, `True`, `TRUE`); any other word after `==` on a bool is a query syntax error (exit 2). A literal written as an integer is compared exactly, against integer and float fields alike and beyond the 64-bit ranges too, so a float holding exactly 2^64 matches `==18446744073709551616` but not `==18446744073709551617`. A literal with float syntax (a `.` or an exponent) is rounded to `float64` first.
+
+> **Gotcha: gob does not send zero values.** gob omits a struct field holding `false`, `0`, or `""`, so on struct records `[Enabled==false]` and `[Count==0]` never match anything: the field is not there to compare. Use the absence filter instead, `[Enabled!!]` or `[Count!!]`. Map records keep every entry, so on them `==false` and `==0` work as written.
 
 **OR-ing conditions.** Join bracketed filters with `|` for a logical OR:
 
 ```sh
 gq -f data.gob '.Orders[Status=shipped]|[Status=delivered]'
 ```
+
+`|` binds tighter than writing filters back to back, so `[a][b]|[c]` means *a AND (b OR c)*, and `[a]|[b][c]` means *(a OR b) AND c*:
+
+```sh
+# US orders that are shipped or delivered
+gq -f data.gob '.Orders[Region=us][Status=shipped]|[Status=delivered]'
+```
+
+There is no way to group an AND inside an OR; run two queries instead.
 
 **Quoting patterns.** If a pattern contains a filter operator character (`!`, `=`, `~`, `<`, `>`), enclose it in double quotes inside the expression so the query parser reads it literally; escape inner quotes with `\"`. Combined with the shell's single quotes:
 
@@ -202,7 +223,7 @@ When a query matches nothing — the path names a field that does not exist, an 
 gq -f data.gob .Order.Discount || echo "no discount"
 ```
 
-Pass `-null-on-miss` to treat a miss as data instead of failure: `gq` prints `null` and exits 0. This is the right mode when the output feeds a pipeline that expects a value either way:
+Pass `-null-on-miss` to treat a miss as data instead of failure: `gq` prints `null` and exits 0. (In `csv` and `tsv` output it prints nothing, since a table has no null cell to write.) This is the right mode when the output feeds a pipeline that expects a value either way:
 
 ```sh
 gq -null-on-miss -format json -f data.gob .Order.Discount | jq .

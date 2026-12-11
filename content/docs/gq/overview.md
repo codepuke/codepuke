@@ -50,6 +50,8 @@ gq -schema -f data.gob
 ```
 
 ```
+type Decimal // GobEncoder
+
 type LineItem struct {
   Price     Decimal  // GobEncoder
   Quantity  int
@@ -62,6 +64,8 @@ type Order struct {
   Items     []LineItem
   PlacedAt  Time  // GobEncoder
 }
+
+type Time // GobEncoder
 ```
 
 And `-stats` sizes the stream without printing individual values — message and byte counts, the dominant types, and how often each struct field is actually populated:
@@ -115,6 +119,8 @@ cat data.gob.gz | gq -schema
 
 One compression layer is removed; a gzipped file inside a zip is not unwrapped twice.
 
+A zip archive keeps its directory at the end, so it needs random access. A file passed to `-f` (or redirected with `<`) is read in place. A zip piped into stdin has to be buffered in memory first; `gq` caps that buffer at 1 GiB, or at the `-read-limit` value plus 1 MiB of headroom for the archive's own metadata when `-read-limit` is set.
+
 When inspecting untrusted files, set `-read-limit N` to cap the number of decompressed bytes read — a small compressed input can expand enormously (a "zip bomb"). `gq` errors out instead of decoding past the cap; the default of 0 means no limit.
 
 ```sh
@@ -126,7 +132,7 @@ gq -read-limit 104857600 -f untrusted.gob.zst
 | Code | Meaning |
 |------|---------|
 | 0 | Success, or broken pipe (stdout closed early, e.g. by `head`) |
-| 1 | Decode error, write error, or path not found (without `-null-on-miss`) |
+| 1 | Decode error, write error, out-of-range `-index`, or path not found (without `-null-on-miss`) |
 | 2 | Usage error: bad flags, invalid query expression, or too many arguments |
 
-`-diff` also uses the exit code as a signal: 0 when the two streams are identical, 1 when any position differs. With `-null-on-miss`, a query that matches nothing prints `null` and exits 0 instead of 1 — see the Query Language page.
+`-diff` follows the `diff(1)` convention instead: 0 when the two streams are identical, 1 when any position differs, and 2 on any error. With `-null-on-miss`, a query that matches nothing prints `null` (nothing, in `csv`/`tsv`) and exits 0 instead of 1 — see the Query Language page.

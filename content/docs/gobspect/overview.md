@@ -27,17 +27,18 @@ Create an `Inspector` with `New`, wrap any `io.Reader` with `Stream`, then range
 
 :::examples stream-values
 
-`Values` yields one decoded value per top-level `Encode` call in the original stream, as it is read — the whole stream is never buffered, and an early `break` stops reading immediately. When you want everything as a slice instead, call `Collect` on the stream.
+`Values` yields one decoded value per top-level `Encode` call in the original stream, as it is read — the whole stream is never buffered, and an early `break` stops decoding immediately. When you want everything as a slice instead, call `Collect` on the stream.
 
 ## Beyond decoding
 
 The core package also provides:
 
 - **Schema extraction** — `Stream.Schema` renders every type definition in a stream as Go-style type declarations, the fastest way to learn what an unknown file contains.
-- **JSON output** — `ToJSON` and `ToJSONIndent` serialize any decoded value, with a `"kind"` discriminator on every node.
+- **JSON output** — `ToJSON`, `ToJSONIndent` and `ToJSONTo` serialize any decoded value, with a `"kind"` discriminator on every node.
+- **Traversal** — `Value.Kind` reports a node's kind, and the `Children` and `Walk` iterators visit a tree without a type switch.
 - **Stream statistics** — `Stream.Stats` profiles a stream: per-type record counts, byte consumption, field presence rates, and opaque decoder coverage.
 - **Comparison** — `Equal`, `CompareValues`, and the configurable `Comparer` compare and order decoded values.
-- **Custom opaque decoders** — `Inspector.RegisterDecoder` adds a `DecoderFunc` by type name to decode your own `GobEncoder` and `BinaryMarshaler` types.
+- **Custom opaque decoders** — the `WithDecoder` and `WithUnnamedDecoder` options to `New` add a `DecoderFunc` to decode your own `GobEncoder` and `BinaryMarshaler` types.
 
 Companion subpackages build on the core:
 
@@ -45,7 +46,7 @@ Companion subpackages build on the core:
 |---|---|
 | `query` | Path-based navigation of decoded value trees (`Orders.*.Customer.Name`) |
 | `diff` | Structural diffing of two values or two streams |
-| `sortval` | Sorting sequences of values by struct field keys |
+| `sortval` | Sorting sequences of values by keys that query paths select |
 | `tabular` | CSV/TSV output with header derivation and sparse-row alignment |
 | `decompress` | Transparent decompression (gzip, zstd, xz, bzip2, zip) by magic-byte sniffing |
 | `gq` | The query-run engine behind the gq command — pipeline, rendering, aggregation — as a library |

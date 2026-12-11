@@ -23,7 +23,7 @@ Query expressions use dot-separated field names in the spirit of jq. A leading `
 |------|---------|-------------|
 | `-f`, `-file` | stdin | Input file path; if omitted, reads from stdin. Compressed input (gzip, zstd, xz, bzip2, single-file zip) is detected by content and decompressed automatically — see the Overview page |
 | `-read-limit N` | 0 | Maximum decompressed bytes to read from the input; 0 = no limit. Errors out instead of decoding past the cap |
-| `-skip-errors` | false | Skip value messages that fail to decode and continue; type-definition errors remain fatal |
+| `-skip-errors` | false | Skip values that fail to decode and continue; framing errors (truncation, bad lengths, `-read-limit`) and type-definition errors remain fatal |
 
 ### Mode selectors
 
@@ -35,7 +35,7 @@ Each of these selects an exclusive mode; see the Schema, Stats, Aggregation, Dif
 | `-schema-format` | `go` | Schema output format: `go` (Go-style declarations) or `json` (machine-readable); requires `-schema` |
 | `-types` | false | Print raw type definitions as JSON and exit |
 | `-stats` | false | Print stream-level statistics (message counts, per-type breakdown, field presence) and exit |
-| `-diff PATH` | `""` | Structural diff against another gob file, aligned by index; exits 1 when changes exist |
+| `-diff PATH` | `""` | Structural diff from the `PATH` file (before) to the input (after), aligned by index; exits 0 when identical, 1 when they differ, 2 on error |
 | `-count` | false | After filtering, print the number of matches and exit |
 | `-sum PATH` | `""` | Sum a numeric path over the matches and exit |
 | `-min PATH` | `""` | Minimum of a numeric path over the matches |
@@ -51,19 +51,21 @@ Covered in depth on the Output Formats page.
 | `-format` | `pretty` | Output format: `pretty`, `json`, `jsonl`, `csv`, or `tsv` |
 | `-compact` | false | Compact JSON output (no indentation); `-format json` only |
 | `-no-headers` | false | Suppress header row; `csv`/`tsv` only |
+| `-csv-safe` | false | Prefix a single quote to cells a spreadsheet would run as formulas (CSV injection); `csv`/`tsv` only |
 | `-hetero` | `first` | Heterogeneous-type handling for `csv`/`tsv`: `first`, `reject`, `union`, or `partition` |
 | `-nonfinite` | `strings` | JSON rendering of non-finite floats (NaN, ±Inf): `strings` (`"NaN"`, `"+Inf"`, `"-Inf"`) or `null`; `json`/`jsonl` only |
+| `-large-ints` | `numbers` | JSON rendering of integers beyond ±(2^53−1), which JavaScript rounds: `numbers` or `strings` (decimal strings such as `"18446744073709551615"`); `json`/`jsonl` only |
 
 ### Rendering
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-r` | false | Raw string: omit quotes for string results; `pretty` only. Also applies to strings wrapped in an interface value (common for top-level `any` fields) |
-| `-bytes` | `hex` | Byte slice rendering: `hex`, `base64`, or `literal` |
-| `-max-bytes N` | 64 | Truncation limit for byte slices; 0 = no limit |
-| `-time-format` | RFC3339Nano | Go time layout for `time.Time` values |
-| `-color` | auto | Force color on |
-| `-no-color` | auto | Force color off |
+| `-r` | false | Raw string: omit quotes for string results; `pretty` only. Also applies to strings wrapped in an interface value (common for top-level `any` fields). Control characters other than tab, newline and CR are printed as escapes such as `\x1b` |
+| `-bytes` | `hex` | Byte slice rendering: `hex`, `base64`, or `literal`; `pretty`, `csv`, `tsv` only |
+| `-max-bytes N` | 64 | Truncation limit for byte slices; 0 = no limit; `pretty`, `csv`, `tsv` only |
+| `-time-format` | RFC3339Nano | Go time layout for `time.Time` values; output only, so it applies to values and `-diff` but not to aggregation, whose filters never read a time's text |
+| `-color` | auto | Force color on; only for output that has color: `pretty` values, `pretty` diffs, and `go` schemas |
+| `-no-color` | auto | Force color off; accepted in every mode |
 
 Color is enabled automatically when stdout is a terminal and disabled when piping or redirecting; the two flags override the detection in either direction.
 
@@ -73,10 +75,10 @@ Covered on the Selecting, Sorting, and Paging page.
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-index N` | -1 | Print only the Nth top-level value (0-based); -1 = all |
+| `-index N` | -1 | Print only the Nth top-level value (0-based); -1 = all; an index past the end of the stream is an error |
 | `-offset N` | 0 | Skip the first N results |
 | `-limit N` | 0 | Stop after N results; 0 = no limit |
-| `-null-on-miss` | false | Print `null` instead of exiting 1 when a path is not found |
+| `-null-on-miss` | false | Print `null` (nothing, in `csv`/`tsv`) instead of exiting 1 when the query matches nothing; requires a query expression |
 
 ### Sorting
 
@@ -84,9 +86,9 @@ Also covered on the Selecting, Sorting, and Paging page. The three modifier flag
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-sort` | `""` | Comma-separated column names to sort by. Each entry may take a `:asc` or `:desc` suffix (e.g. `Name,Score:desc`) |
+| `-sort` | `""` | Comma-separated sort keys: column names or paths into each match (`Name`, `Address.Zip`, `.` for the match itself), each with an optional `:asc` or `:desc` suffix (e.g. `Name,Score:desc`) |
 | `-sort-desc` | false | Default direction for entries without an explicit suffix |
-| `-sort-fold` | false | Case-insensitive string comparison in sort |
+| `-sort-fold` | false | Case-insensitive string comparison in sort (Unicode simple case folding) |
 | `-sort-drop-missing` | false | Exclude rows missing all sort keys |
 
 ## Flag compatibility
@@ -99,32 +101,38 @@ Also covered on the Selecting, Sorting, and Paging page. The three modifier flag
 - The mode selectors (`-schema`, `-types`, `-stats`, `-diff`, and the aggregation flags) conflict with each other — exactly one mode at a time.
 - `-color` and `-no-color` cannot be combined.
 
-**Universal flags** work in every mode: `-f`/`-file`, `-color`, `-no-color`, `-skip-errors`, and `-read-limit`.
+**Universal flags** work in every mode: `-f`/`-file`, `-no-color`, `-skip-errors`, and `-read-limit`. `-no-color` is universal because "no color" holds for every output; `-color` is not, because most outputs have no color to turn on.
 
 **Per-mode flags.** Beyond the universal set, each mode accepts only the flags that affect it:
 
 | Mode | Extra flags accepted | Query expression | `-format` values |
 |------|----------------------|------------------|-------------------|
-| normal (no mode flag) | everything in the tables above | yes | `pretty`, `json`, `jsonl`, `csv`, `tsv` |
-| `-diff` | `-format`, `-time-format` | no | `pretty`, `json`, `jsonl` |
-| `-schema` | `-schema-format` | no | — |
+| normal (no mode flag) | everything in the tables above, within the format rules below | yes | `pretty`, `json`, `jsonl`, `csv`, `tsv` |
+| `-diff` | `-format`, `-time-format`, `-color` (with `pretty`) | no | `pretty`, `json`, `jsonl` |
+| `-schema` | `-schema-format`, `-color` (with `go`) | no | — |
 | `-types` | none | no | — |
 | `-stats` | `-format` | no | `pretty`, `json` |
-| aggregation | `-time-format` | yes | — |
+| aggregation | none | yes | — |
 
-So `-format csv` with `-stats`, `-sort` with `-schema`, or a query expression alongside `-diff` are all usage errors rather than no-ops.
+So `-format csv` with `-stats`, `-sort` with `-schema`, `-color` with `-types`, or a query expression alongside `-diff` are all usage errors rather than no-ops.
 
 **No-effect combinations in normal mode.** Even without a mode flag, a flag that the chosen `-format` would ignore is rejected:
 
 - `-compact` requires `-format json` (`jsonl` is always compact and rejects `-compact` explicitly).
-- `-r` requires `-format pretty`.
-- `-nonfinite` requires `-format json` or `jsonl`.
+- `-r` and `-color` require `-format pretty`.
+- `-nonfinite` and `-large-ints` require `-format json` or `jsonl`.
+- `-no-headers`, `-hetero`, and `-csv-safe` require `-format csv` or `tsv`.
+- `-bytes` and `-max-bytes` require `-format pretty`, `csv`, or `tsv`: JSON always writes byte slices as complete base64.
 - `-sort-desc`, `-sort-fold`, and `-sort-drop-missing` require `-sort`.
+- `-null-on-miss` requires a query expression: without one there is nothing to miss.
 - `-schema-format` requires `-schema`.
 
 ## Robustness and untrusted input
 
-**Partially corrupt streams.** By default, the first value message that fails to decode aborts the run with exit 1. With `-skip-errors`, `gq` skips the failing value message and continues with the rest of the stream — useful for salvaging data from a truncated or partially corrupted file. Type-definition errors remain fatal even with `-skip-errors`: once a type definition is unreadable, every later value referencing it would be garbage, so there is nothing safe to continue with.
+**Partially corrupt streams.** By default, the first value that fails to decode aborts the run with exit 1. With `-skip-errors`, `gq` skips the failing value and continues with the rest of the stream — useful for salvaging the intact records of a partially corrupted file. Some errors remain fatal even with `-skip-errors`:
+
+- **Framing errors** — a truncated stream, a corrupt length prefix, or input past the `-read-limit` cap. Once a message boundary is lost, `gq` can no longer tell where the next message starts, so the run stops there with exit 1. In the default streaming output, a file truncated mid-message still prints every value before the cut, then the error.
+- **Type-definition errors**, including a definition that an interface value pulls in from a later message. Once a type definition is unreadable, every later value referencing it would be garbage, so there is nothing safe to continue with.
 
 ```sh
 gq -skip-errors -f damaged.gob
@@ -137,6 +145,8 @@ gq -skip-errors -f damaged.gob
 gq -read-limit 104857600 -f untrusted.gob.zst
 ```
 
+`-read-limit` also bounds the one input `gq` must hold in memory before decoding: a zip archive piped into stdin, which is buffered because its directory sits at the end. That buffer may grow to the read limit plus 1 MiB of headroom for archive metadata (1 GiB when no `-read-limit` is set). A zip passed with `-f` is read in place and never buffered.
+
 The gob decoder itself also enforces hard internal limits (64 MiB per message, bounded element counts) regardless of `-read-limit`, so malformed length fields cannot trigger runaway allocation.
 
 ## Exit codes
@@ -144,14 +154,14 @@ The gob decoder itself also enforces hard internal limits (64 MiB per message, b
 | Code | Meaning |
 |------|---------|
 | 0 | Success, or broken pipe (stdout closed early, e.g. by `head`) |
-| 1 | Decode error, write error, or path not found (without `-null-on-miss`) |
+| 1 | Decode error, write error, out-of-range `-index`, or path not found (without `-null-on-miss`) |
 | 2 | Usage error: bad flags, invalid query expression, or too many arguments |
 
 Nuances worth knowing when scripting:
 
 - **Broken pipe is success.** `gq -f big.gob | head` exits 0 even though `head` closed the pipe early; you can page and truncate output freely.
 - **Path not found is 1 — unless `-null-on-miss`.** A query that matches nothing normally exits 1 so scripts can detect the miss. With `-null-on-miss`, it prints `null` (or nothing, in tabular formats) and exits 0.
-- **`-diff` reuses code 1 as its "streams differ" signal.** Identical streams exit 0; any difference exits 1, so a decode failure and a real difference are indistinguishable by exit code alone — check stderr when it matters.
+- **`-diff` follows the `diff(1)` convention.** Identical streams exit 0, any difference exits 1, and every error exits 2: a usage error, an unreadable or corrupt file, or a failed write. A failure is never mistaken for a difference. A broken pipe still reports the comparison's result: 0 or 1.
 - **`-h`/`-help` exits 0** and prints usage to stdout, not stderr.
 
 ## Getting sample data

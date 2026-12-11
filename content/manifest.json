@@ -3,7 +3,7 @@
     {
       "name": "gobspect",
       "ref": "main",
-      "commit": "56569a52a2ef336bb8aa9f25704f365a9b551ef6",
+      "commit": "a81f1cdee04add49eced94a497bf580b9c272f84",
       "lang": "go",
       "topics": [
         "decode-struct",
@@ -111,7 +111,7 @@
     {
       "name": "gobspect-mcp",
       "ref": "main",
-      "commit": "8b0afafe2fedf42a5ae7d73ab8cbe61c7c9818c0",
+      "commit": "8a6191cd01ce5e9ae2d2ebf5b8f6e9e3e2c79f95",
       "lang": "go",
       "topics": [],
       "projects": [
@@ -143,7 +143,7 @@
     {
       "name": "gobts",
       "ref": "main",
-      "commit": "1c2c59616b7d6d629d71b31132e8808f9d05c16a",
+      "commit": "de4c336d7d9a4dde9c6cfe96b80ac20129c7e02c",
       "lang": "typescript",
       "topics": [
         "custom-marshaler",
@@ -211,7 +211,7 @@
     {
       "name": "pygob",
       "ref": "main",
-      "commit": "62cde13f95ece8bc21015dd5b23a7885b969b592",
+      "commit": "c95e55b0f35411d82c494bb29ff1aa8a96b3a53a",
       "lang": "python",
       "topics": [
         "custom-marshaler",
@@ -299,7 +299,7 @@
     {
       "name": "gobdotnet",
       "ref": "main",
-      "commit": "f9638b69789c3dc1dae7d8322d538cc52cc114a1",
+      "commit": "d9949fe11947ac6a4abbde5576f05452f08f1757",
       "lang": "csharp",
       "topics": [
         "custom-marshaler",

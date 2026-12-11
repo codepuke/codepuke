@@ -68,7 +68,8 @@ Key points:
 
 - **Negative type IDs signal type definitions. Positive type IDs signal values.**
 - **Type IDs are session-scoped.** They are assigned by the encoder in the order types are first sent, so the same Go type can have different IDs in different streams. A decoder builds a fresh type registry per stream.
-- **User-defined type IDs start at 64.** IDs below 64 are reserved for the builtin and bootstrap types. gobspect rejects a stream that tries to define a reserved ID, or that defines the same ID twice — errors of the form `type definition for reserved ID …` or `duplicate definition for type ID …` indicate a corrupt (or hostile) stream.
+- **User-defined type IDs start at 64.** IDs below 64 are reserved for the builtin and bootstrap types. gobspect rejects a stream that tries to define a reserved ID, or that defines the same ID twice — errors of the form `type definition for reserved ID …` or `duplicate definition for type ID …` indicate a corrupt (or hostile) stream. Type IDs are `int32`s, as in the standard library, so an ID outside that range is rejected too (`type ID … out of range`).
+- **A type-definition message holds one definition and nothing else.** The grammar would let a message carry several delimited definitions before its value, but the standard library decoder rejects any bytes after a top-level definition (`extra data in buffer`), and so does gobspect. Only inside an interface value may a definition be followed by more data (see Interface Encoding).
 
 Each call to `Encoder.Encode` on the producing side emits the type definitions the value needs (only those not already sent) followed by a value message. A stream of many encoded values is therefore front-loaded with type definitions and then settles into compact value messages (interface values are the one case where a single `Encode` spans several messages — see the Interface Encoding section):
 
@@ -136,7 +137,7 @@ No type definition message is needed because `int` is a predefined type. Every s
 
 ## Type Definitions (wireType)
 
-A type definition message carries a `wireType` — a struct with seven optional fields, exactly one of which is set. The set field determines the kind:
+A type definition message carries a `wireType` — a struct with seven optional fields, exactly one of which is set. The set field determines the kind. gobspect rejects a definition that sets none or several, since the schema and the value decoder could otherwise disagree about the type's kind:
 
 ```go
 wireType struct {
@@ -153,13 +154,13 @@ wireType struct {
 The per-kind descriptors:
 
 ```go
-CommonType struct { Name string; Id int }
+CommonType struct { Name string; Id typeId }
 
 arrayType  struct { CommonType; Elem typeId; Len int }
 sliceType  struct { CommonType; Elem typeId }
 mapType    struct { CommonType; Key typeId; Elem typeId }
 structType struct { CommonType; Field []fieldType }
-fieldType  struct { Name string; Id int }
+fieldType  struct { Name string; Id typeId }
 
 gobEncoderType struct { CommonType }
 ```
@@ -168,23 +169,25 @@ gobEncoderType struct { CommonType }
 
 ## Interface Encoding
 
-Interface-typed values embed the concrete type's name, any type definitions the receiver has not seen yet, and the concrete value:
+Interface-typed values embed the concrete type's name, the definitions of any types the receiver has not seen yet, and the concrete value:
 
 ```
 InterfaceValue       = NilInterfaceValue | NonNilInterfaceValue
 NilInterfaceValue    = uint(0)
-NonNilInterfaceValue = ConcreteTypeName InlineTypeDefs InterfaceContents
+NonNilInterfaceValue = ConcreteTypeName TypeSequence InterfaceContents
 ConcreteTypeName     = uint(nameLength) name
-InlineTypeDefs       = (int(-typeId) encodingOfWireType)*
-InterfaceContents    = int(concreteTypeId) uint(valueLength) Value
+TypeSequence         = (TypeDefinition DelimitedTypeDefinition*)?
+InterfaceContents    = int(concreteTypeId) DelimitedValue
+DelimitedValue       = uint(valueLength) Value
 ```
 
-The concrete type name is a registered string (e.g. `"time.Time"`), capped at 1024 bytes. A zero name length signals a nil interface. The value body is length-prefixed so a decoder that does not know the concrete type could skip it; a zero-length value body is invalid.
+The concrete type name is a registered string (e.g. `"time.Time"`), capped at 1024 bytes. A zero name length signals a nil interface.
 
-Two details make interface values more intricate than the grammar suggests:
+Interface values are more intricate than the grammar suggests, because of how the encoder sends a type definition: it appends the definition to the buffer it is filling and then *flushes* that buffer as one length-delimited unit, wherever the encoder happens to be.
 
-- **Inline type definitions are not length-delimited.** Unlike top-level type definition messages, the definitions inside `InlineTypeDefs` are a bare negated type ID followed directly by the `wireType` body — there is no `uint(length)` prefix.
-- **An interface value can span multiple stream messages.** In the common case the encoder ends the current message after the concrete type name, sends the concrete type's definitions as ordinary top-level type definition messages, and delivers the concrete type ID and value bytes in a *continuation message* — a subsequent outer message whose body continues the interrupted value. A single decoded value containing interfaces can therefore consume several wire messages.
+- **At the top level, a flush ends the current message.** The value message stops right after the concrete type name and the first definition; any further definitions follow as ordinary type-definition messages, and the concrete type ID and value arrive in a *continuation message* whose body carries on with the interrupted value. A single decoded value containing interfaces can therefore consume several wire messages.
+- **Inside another interface's value, a flush writes a delimited chunk into that value.** So after a definition, when bytes remain in the message, a uint length prefix for the next chunk follows. It carries no information; the decoder reads past it.
+- **The value length is advisory.** When the concrete value holds a nested interface whose type is new, the definition splits the value into several chunks and `valueLength` covers only the first. gobspect, like the standard library, decodes the value in place, using the length only as a sanity check: it must be non-zero and fit in the message.
 
 :::examples interface-values
 
@@ -195,8 +198,8 @@ When a wireType has `GobEncoderT`, `BinaryMarshalerT`, or `TextMarshalerT` set, 
 How gobspect interprets the blob depends on the variant:
 
 - **`TextMarshalerT`** blobs are UTF-8 text by contract. gobspect always decodes them as strings, with no registry lookup. Note that Go 1.26 removed `TextMarshaler` support from gob — streams written by older Go versions still contain `TextMarshalerT` types, but newer encoders write those types as plain structs.
-- **`GobEncoderT` and `BinaryMarshalerT`** blobs are handed to the opaque decoder registered for the type name, if any (built-ins cover `time.Time`, `big.Int`, and more — see the Opaque Types page). Undecoded blobs keep their raw bytes.
-- **Blobs with an empty type name** — which occur when a `GobEncoder` type is encoded directly rather than through an interface, since `CommonType.Name` is empty in that case — are tried against decoders registered with `RegisterUnnamedDecoder`, in registration order.
+- **`GobEncoderT` and `BinaryMarshalerT`** blobs are handed to the decoder for the type's name: the `gob.Register` name of the interface value the blob arrived in, if any, then the bare name in `CommonType.Name` (built-ins cover `time.Time`, `big.Int`, and more — see the Opaque Types page). Undecoded blobs keep their raw bytes.
+- **Blobs with an empty type name** are common: gob leaves `CommonType.Name` empty for a value encoded through a pointer or as a map key or value or an array element, and, once a process has encoded a type in one of those shapes (a pointer field aside), for every later value of it. They are tried against the decoders given with `WithUnnamedDecoder`, in order, and then against the built-in formats, which gobspect recognizes by validating the content.
 
 The opaque type you will meet most often is `time.Time`, which implements `GobEncoder` and travels as an opaque blob while round-tripping like any other value:
 
@@ -213,9 +216,9 @@ gobspect enforces hard bounds while decoding, matching or tightening the standar
 | Slice, array, or map element count | 2³⁰ |
 | String, `[]byte`, or opaque blob length | 2³⁰ bytes |
 | Interface concrete type name | 1,024 bytes |
-| Value nesting depth | 10,000 levels |
+| Value nesting depth | 10,000 levels by default; see `WithMaxDepth` |
 
-Wire-supplied lengths are also validated against the bytes actually remaining in the message before any allocation, so a fabricated length cannot force a large up-front allocation. Independently of these per-item bounds, `WithReadLimit` caps the total bytes read from a stream.
+Wire-supplied lengths are also validated against the bytes actually remaining in the message before any allocation, so a fabricated length cannot force a large up-front allocation. Counts that can't be checked that way are not trusted for allocation either. A slice, array, or map pre-allocates at most 64 elements, drawn from a budget of one element per byte of the value's message that all nesting levels share, and then grows as elements actually arrive. A message body is read in 1 MiB chunks, so a length prefix promising 64 MiB costs at most 1 MiB until the bytes turn up. Independently of these per-item bounds, `WithReadLimit` caps the total bytes read from a stream.
 
 ## How This Maps to gobspect
 
@@ -223,7 +226,7 @@ The wire concepts above appear directly in gobspect's API:
 
 - **Value messages → `Stream.Values`.** Each top-level value in the stream yields one decoded `Value` — usually one positive-ID message, plus any continuation messages its interface fields pulled in. The singleton wrapper and struct field deltas are consumed during decoding and do not appear in the tree.
 - **Sparse fields → missing entries in `StructValue.Fields`.** A field the encoder omitted (because it was zero-valued) is simply absent; gobspect does not invent zero placeholders, because the wire carries no record of them.
-- **Type IDs → `GobTypeID` and `Stream.TypeByID`.** Composite and opaque nodes (`StructValue`, `MapValue`, `SliceValue`, `ArrayValue`, `OpaqueValue`) record their stream-scoped type ID in `GobTypeID` (also exposed via the `Value.TypeID` method). Pass it to `Stream.TypeByID` to recover the full definition.
+- **Type IDs → `GobTypeID` and `Stream.TypeByID`.** Composite and opaque nodes (`StructValue`, `MapValue`, `SliceValue`, `ArrayValue`, `OpaqueValue`) record their stream-scoped type ID in `GobTypeID` (also exposed via the `Value.TypeID` method). Pass it to `Stream.TypeByID` to recover the full definition. Maps, slices, and arrays also record the type IDs of their keys and elements, in `KeyTypeID` and `ElemTypeID`.
 - **Type definition messages → `TypeInfo`.** Every negative-ID message becomes a `TypeInfo` in `Stream.Types`, with `TypeRef` links between types; `Stream.Schema` renders them as Go-style declarations.
-- **Encoder blobs → `OpaqueValue`.** The blob's bytes land in `Raw`, the wireType variant (`"gob"`, `"binary"`, or `"text"`) in `Encoding`, the `CommonType.Name` in `TypeName`, and any decoder output in `Decoded`.
+- **Encoder blobs → `OpaqueValue`.** The blob's bytes land in `Raw`, the wireType variant (`EncodingGob`, `EncodingBinary`, or `EncodingText`) in `Encoding`, the `CommonType.Name` in `TypeName`, and any decoder output in `Decoded`.
 - **Message framing → `MessageInfo`.** `Stream.Messages` iterates the raw framing without decoding values: each `MessageInfo` carries the message's `Index`, byte `Offset`, `BodyLen`, signed `TypeID` (negative = type definition), and raw `Body` — useful for size profiling or indexing a stream.

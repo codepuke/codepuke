@@ -3,5 +3,5 @@ records = []
 try:
     while True:
         records.append(dec.decode())
-except GobDecodeError:
-    pass    # stream exhausted
+except EndOfStreamError:
+    pass    # stream exhausted; a truncated stream raises GobDecodeError
