@@ -120,12 +120,19 @@ func TestHeadingAnchors(t *testing.T) {
 		assert.NotContains(t, out, "offset-anchor")
 	})
 
-	t.Run("collisions get -2 suffixes", func(t *testing.T) {
+	t.Run("collisions get GitHub's -1 suffixes", func(t *testing.T) {
 		t.Parallel()
 		out := render(t, p, "## Dup\n\n## Dup\n\n## Dup\n")
 		assert.Contains(t, out, `id="dup"`)
+		assert.Contains(t, out, `id="dup-1"`)
 		assert.Contains(t, out, `id="dup-2"`)
-		assert.Contains(t, out, `id="dup-3"`)
+	})
+
+	t.Run("ids follow GitHub's slugs", func(t *testing.T) {
+		t.Parallel()
+		out := render(t, p, "## The `gob_schema` tool\n\n### Über types & C#\n")
+		assert.Contains(t, out, `<h2 id="the-gob_schema-tool"><a class="offset-anchor" href="#the-gob_schema-tool">0x01</a> The <code>gob_schema</code> tool</h2>`)
+		assert.Contains(t, out, `<h3 id="über-types--c">`)
 	})
 
 	t.Run("explicit attribute id wins", func(t *testing.T) {
@@ -140,7 +147,7 @@ func TestHeadingAnchors(t *testing.T) {
 		t.Parallel()
 		out := render(t, p, "## !!!\n\n## ???\n")
 		assert.Contains(t, out, `id="section"`)
-		assert.Contains(t, out, `id="section-2"`)
+		assert.Contains(t, out, `id="section-1"`)
 	})
 
 	t.Run("chip label counts only h2", func(t *testing.T) {

@@ -609,9 +609,15 @@ h2 only:
 </h2>
 ```
 
-- **id derivation:** slug of the heading text (lowercase, hyphenated,
-  deduplicated with `-2` suffixes on collision). Text-derived so deep links
-  survive reordering.
+- **id derivation:** GitHub's heading slug, so a fragment written against a
+  doc on GitHub lands on the same heading here. Lowercase the heading's
+  text; keep Unicode letters, marks and numbers, `_` and `-`; turn each
+  space into `-`; drop everything else (`The gob.Encoder type` becomes
+  `the-gobencoder-type`, `A & B` becomes `a--b`). Duplicates get `-1`,
+  `-2`, … as on GitHub; an empty slug becomes `section`; an explicit
+  `{#id}` wins. Text-derived so deep links survive reordering. URL slugs
+  (docs pages, articles) keep their own ASCII rule; only heading ids follow
+  GitHub.
 - **Label derivation:** the 1-based ordinal of the h2 among the document's
   h2 elements, formatted `0x%02x`. `0x01`, `0x02`, … Reordering headings
   renumbers labels at the next render; the ids do not move, so old links keep
