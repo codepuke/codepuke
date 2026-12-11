@@ -22,7 +22,7 @@ resources:
 
 images:
   - name: ghcr.io/codepuke/codepuke
-    newTag: sha-c2032404eb914c05bb2a987d2132a65e0d26ddbe
+    newTag: sha-cec53f5338cb2f544c9337a5a876cfbc128f831d
 
 patches:
   # Serve dev.codepuke.com only; drop the prod www->apex redirect middleware.
