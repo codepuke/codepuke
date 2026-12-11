@@ -31,17 +31,17 @@ tweak, not a product behavior.
   --color-ink:        #161c12;  /* primary text and structural rules */
   --color-ink-muted:  #5e6b56;  /* metadata, captions, secondary text */
   --color-border:     #c2cdb5;  /* hairlines: row separators, chips, cards */
-  --color-accent:     #4a8a00;  /* the one green: links, active states */
+  --color-accent:     #3d7300;  /* the one green: links, active states */
   --color-on-accent:  #f2f5ec;  /* text sitting on an accent fill */
   --color-code-bg:    #e9eeda;  /* code blocks, hexdump, terminal, inputs */
 
   /* syntax, by role (see section 2) */
-  --syn-keyword:  #4a8a00;
-  --syn-string:   #8a6d1a;
-  --syn-function: #1f7a68;
+  --syn-keyword:  #3d7300;
+  --syn-string:   #806518;
+  --syn-function: #1e7564;
   --syn-type:     #3f6b2a;
-  --syn-number:   #a05a20;
-  --syn-comment:  #8a9480;
+  --syn-number:   #9c581f;
+  --syn-comment:  var(--color-ink-muted);
 
   /* type */
   --font-mono:  ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas,
@@ -101,7 +101,7 @@ tweak, not a product behavior.
     --color-bg:         #0b0d0a;
     --color-surface:    #11150e;
     --color-ink:        #d6e0cf;
-    --color-ink-muted:  #68765f;
+    --color-ink-muted:  #7d8b73;
     --color-border:     #242e1e;
     --color-accent:     #a4f43b;
     --color-on-accent:  #0b0d0a;
@@ -112,12 +112,13 @@ tweak, not a product behavior.
     --syn-function: #7cd4c0;
     --syn-type:     #b7e6a2;
     --syn-number:   #e09a66;
-    --syn-comment:  #566249;
+    --syn-comment:  var(--color-ink-muted);
   }
 }
 
 @media (max-width: 480px) {
   :root {
+    --fs-h1:    28px;
     --fs-ui:    13.5px;
     --fs-code:  12.5px;
     --fs-prose: 15px;
@@ -128,6 +129,15 @@ tweak, not a product behavior.
 
 `body { background: var(--color-bg); color: var(--color-ink); }` must be
 explicit; never rely on a UA default ground.
+
+Contrast is part of the palette, not a later fix: every text color reaches
+WCAG AA (4.5:1) on all three grounds (`--color-bg`, `--color-surface`,
+`--color-code-bg`) in its scheme. The light accent and syntax colors were
+darkened for that (the accent was `#4a8a00`, 3.9:1), comments are
+`--color-ink-muted` in both schemes, and the dark muted ink was lifted
+from `#68765f`. Check any new color against all three grounds before it
+lands. Because the light accent is only about 3:1 from body ink, prose
+links are underlined as well as colored (section 3.2).
 
 ### Hardcoded values on the boards that must NOT be copied
 
@@ -265,7 +275,18 @@ Every public page: header bar, content, footer.
   as redirects for typed URLs.
 - Footer: same rule on top, `codepuke.com` left, `EOF` right, both
   `--fs-micro` muted uppercase.
-- Content: `var(--page-pad)` horizontal padding.
+- Content: `var(--page-pad)` horizontal padding. The `<main>` element
+  carries `id="main.content"`, an id no heading slug can produce (heading
+  ids drop dots), and the first element of `<body>` is a skip link to it:
+  `<a class="skip-link" href="#main.content">skip to content</a>`, off
+  screen until focused, then an accent chip at the top left. The header
+  nav carries `aria-label="site"`.
+- Head: `<meta name="description">`, `og:title`, `og:description`, and on
+  pages that have one, `og:url` and `<link rel="canonical">`, both built
+  from `BASE_URL`. Docs pages use their synced description, else the
+  project's; other pages a site description. The stylesheet and scripts
+  load from `/static/<file>?v=<content hash>`, the hash computed once at
+  startup, so a deploy never pairs new HTML with a cached old stylesheet.
 
 ### 3.2 Prose column
 
@@ -276,7 +297,16 @@ Used by articles and any long-form page.
   the page is mono; running prose is deliberately not.
 - Kicker above the title: `--fs-kicker` uppercase muted, the
   `article // date // author` line.
-- h1: mono 800, `--fs-h1 / --lh-tight`, uppercase.
+- h1: mono 800, `--fs-h1 / --lh-tight`, uppercase, `overflow-wrap:
+  anywhere` so a long identifier in a title never widens a phone page.
+- Links in running prose: accent and underlined
+  (`text-underline-offset: 0.15em`). The 0x chips (4f) and footnote
+  markers (4e) are never underlined.
+- Inline code: mono `--fs-code` on `--color-code-bg`. Inside an uppercase
+  h2 or h3 it keeps its case (`text-transform: none`): an identifier is
+  never shown in a case it does not have. Inside a table cell it may break
+  anywhere.
+- `pre { tab-size: 4 }`: Go snippets are tab-indented.
 - h2: the offset-anchor contract, section 4f.
 - Phone: full width, `--page-pad` handles the gutter, nothing else changes.
 
@@ -304,13 +334,16 @@ Projects index.
 - `display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--sp-4)`.
 - Card: `--bw-hairline` border, `--sp-4` padding, column flex with `--sp-2`
-  gap. Name (mono 700, `--fs-title`), description (muted, `--fs-meta`,
-  flex-grow so footers align), footer row split by a hairline: version chip
-  then a GitHub mark left, `open` link right. The mark is the site's one
-  inline icon: a 14px currentColor octicon SVG (`.gh-mark`, muted, accent
-  on hover) linking the project's `repo_url`; it renders only when the row
-  has one. `open` goes to the project's first docs page, or the repository
-  when it has no docs.
+  gap. Name (mono 700, `--fs-title`, a link to the same place as the footer
+  link), role (`.role`: `--fs-micro` uppercase muted, `library // go`),
+  description (muted, `--fs-meta`, flex-grow so footers align), footer row
+  split by a hairline: version chip then a GitHub mark left, `docs` link
+  right. The mark is the site's one inline icon: a 14px currentColor
+  octicon SVG (`.gh-mark`, muted, accent on hover) linking the project's
+  `repo_url`; it renders only when the row has one. `docs` goes to the
+  project's first docs page; a project without docs links its repository
+  and the label reads `repo`. The version chip shows the newest tag sync
+  found; untagged projects have none.
 - Hover: border color goes accent. That is the entire hover treatment.
 - 900px: two columns. 480px: one column.
 - A family with one project renders one card in the same grid; the grid does
@@ -368,9 +401,12 @@ never require a code change, a CSS change, or a template change.
   `--sp-3` left padding. No count. The muting and the bar exist so the
   family reads as a group label, never as an entry in the project list
   below it; project entries under it stack name (`--fs-title` 700, its own
-  line) over description (`--fs-meta` muted).
-- No numbering anywhere. Display order comes from the query (currently: by
-  name); the design encodes nothing about order, so reordering is free.
+  line) over role (`.role`) over description (`--fs-meta` muted).
+- Roles are data: `projects.role`, a short lowercase label
+  (`library // go`, `port // python`), shown uppercase by CSS.
+- No numbering anywhere. Display order comes from the query
+  (`order by position, name`, `projects.position` seeded by migration);
+  the design encodes nothing about order, so reordering is an update.
 
 ---
 
@@ -406,10 +442,19 @@ Sections stack inside one hairline-bordered box; each `ct-label` renders as a
 `--fs-micro` uppercase accent bar row with hairline separators. This state is
 the styled base CSS, not a fallback hack; it must look finished.
 
-**On upgrade** the element:
+**A block with one section never upgrades:** it keeps the no-JS state,
+its label row serving as the caption. A lone tab would be a control that
+does nothing (and on a phone, half of an empty two by two grid).
+
+**On upgrade** (two or more sections) the element:
 
 1. Prepends `<nav class="ct-tabs" role="tablist">` containing one
-   `<button role="tab">` per section, labeled from that section's `ct-label`.
+   `<button role="tab">` per section, labeled from that section's
+   `ct-label`. The ARIA tabs pattern in full: each tab has an id and
+   `aria-controls` naming its section; each section gets an id,
+   `role="tabpanel"`, `aria-labelledby` naming its tab, and `tabindex="0"`.
+   Tabs use a roving tabindex (the selected tab 0, the rest -1), and
+   ArrowLeft/ArrowRight (wrapping), Home and End move focus and select.
 2. Hides the `ct-label` rows (`code-tabs[data-active] .ct-label
    { display: none; }`) and toggles the `hidden` attribute on every
    non-active section.
@@ -420,8 +465,8 @@ the styled base CSS, not a fallback hack; it must look finished.
    code-tabs inside a project's docs (the project's own language), so pygob
    docs always open on Python no matter what a reader chose elsewhere.
    Articles carry no `data-default`.
-4. On tab click: dispatches a `codepuke:lang` CustomEvent (detail: the
-   lang) on `document`; every instance listens and follows, so all blocks
+4. On tab click or key selection: dispatches a `codepuke:lang`
+   CustomEvent (detail: the lang) on `document`; every instance listens and follows, so all blocks
    on a page stay in sync. The choice is written to localStorage only when
    the host has no `data-default`: switching languages on a docs page is
    comparing, not declaring a preference.
@@ -432,6 +477,9 @@ the styled base CSS, not a fallback hack; it must look finished.
 
 Tab styling: `--fs-micro` uppercase mono chips, hairline border, muted;
 active tab gets accent fill with `--color-on-accent` text and 700 weight.
+Focus: a 2px ink outline inset 4px, visible on both the muted and the
+filled tab. Inside code-tabs, scroll-box has no margin (the box's own
+border is the spacing).
 
 **Below 480px** the tab row is
 `display: grid; grid-template-columns: repeat(2, minmax(0, 1fr))`, buttons
@@ -479,14 +527,19 @@ measures. It is not CSS-only and not always-on chrome. The element compares
 and fade only under `scroll-box[data-overflow]`. About twenty lines of JS,
 shared by every instance.
 
+While the child overflows, the element also gives it `tabindex="0"` so a
+keyboard can focus and scroll it (focus ring: 2px accent, offset 2px); the
+attribute goes away when it fits again.
+
 **No-JS fallback, defined:** the base CSS (no attribute) already gives the
 child `overflow-x: auto` and an always-visible styled scrollbar. Without JS,
 long lines scroll natively and the scrollbar is the affordance; the chip and
 fade simply never appear. Nothing clips silently, nothing widens the page.
 The constraint holds: the page works, JS only adds the louder signpost.
 
-The templates emit `<scroll-box>` unconditionally around every code block and
-every figure; the element (or the fallback) decides what shows:
+The templates emit `<scroll-box>` unconditionally around every code block,
+every figure, and every markdown table; the element (or the fallback)
+decides what shows:
 
 ```html
 <scroll-box><pre class="chroma">…</pre></scroll-box>
@@ -514,7 +567,15 @@ scroll-box[data-overflow]::after {    /* the fade */
   content: ""; position: absolute; top: 1px; right: 1px; bottom: 1px;
   width: 44px; pointer-events: none;
   background: linear-gradient(to right, transparent, var(--color-code-bg)); }
+
+/* tables: the table itself scrolls; the fade matches the page ground */
+scroll-box > table { display: block; }
+scroll-box[data-overflow]:has(> table)::after {
+  background: linear-gradient(to right, transparent, var(--color-bg)); }
 ```
+
+A wide table therefore scrolls inside the column like code; it never
+widens the page.
 
 Figures keep their natural size and scroll; never shrink an SVG to fit a
 phone, the labels become unreadable.
@@ -526,11 +587,18 @@ One templ partial for the nav, rendered twice per docs page; CSS shows one:
 ```html
 <!-- desktop: left column of the sidebar shell -->
 <nav class="docs-nav" aria-label="documentation">
-  <div class="docs-project">gobspect <span class="ver">v1.4</span></div>
-  <div class="nav-group">// start here</div>
+  <div class="nav-group">// gob</div>
+  <ul class="docs-family">
+    <li><a href="/docs/gobspect/overview" class="on" aria-current="true">gobspect</a></li>
+    <li><a href="/docs/gq/overview">gq</a></li>
+    <!-- … every project of the family, in display order -->
+  </ul>
+  <div class="docs-project">
+    <span>gobspect <span class="ver">v1.4</span></span>
+    <a class="gh-mark" href="https://github.com/…" aria-label="gobspect on GitHub">…</a>
+  </div>
   <a class="nav-item" href="…"><span>00</span>overview</a>
   <a class="nav-item" href="…"><span>01</span>installation</a>
-  <div class="nav-group">// guides</div>
   <a class="nav-item on" href="…" aria-current="page"><span>02</span>reading streams</a>
   <!-- … -->
 </nav>
@@ -552,6 +620,20 @@ One templ partial for the nav, rendered twice per docs page; CSS shows one:
 
 - The summary row: hairline border, `--bw-bar` accent left edge, `--sp-4`
   padding, 700 mono. The default disclosure marker is kept.
+- **Project switcher** (the "docs project switcher" of section 8): the
+  family name as a `nav-group` label, then the family's projects as a
+  wrapping row of chips (`.docs-family`: hairline border, `--sp-1
+  --sp-2` padding, `--fs-micro` muted, accent text and border on hover).
+  The current project's chip is accent, 700, `aria-current="true"`. Each
+  chip opens that project's first docs page, or its repository when it
+  has none. Rendered only when the family has more than one project.
+- **Project row** (`.docs-project`): flex, space-between. The name and
+  version chip left; the GitHub mark (3.4) right when the project has a
+  `repo_url`.
+- **Sticky sidebar:** in the desktop column the nav is
+  `position: sticky; top: --sp-4`, with `max-height: calc(100vh -
+  --sp-6)` and `overflow-y: auto` (thin styled scrollbar), so it stays in
+  view on long pages and scrolls on its own when taller than the window.
 - Item numbers (`00`, `01`, …) are the zero-padded decimal position of the
   page in the project's nav order, which is data (doc ordering from the sync
   manifest), not markup invention. Active item: accent, 700,
@@ -560,12 +642,46 @@ One templ partial for the nav, rendered twice per docs page; CSS shows one:
   `<ul class="nav-sub">`: one `<li data-title="…">` per h2, each an anchor
   link to the heading's id, showing the `0x01` label (accent) and the
   heading text at `--fs-micro` muted. Rows are single-line, fading out via
-  a CSS mask when too long; hovering shows the full title as a pure-CSS
-  tooltip from the li's `data-title` (surface fill, hairline border). The
-  outline is extracted server-side from the stored HTML's 4f anchors; both
-  rendered copies of the nav carry it, and no JS is involved.
+  a CSS mask when too long; hovering or focusing a row
+  (`:hover, :focus-within`) shows the full title as a pure-CSS tooltip
+  from the li's `data-title` (surface fill, hairline border). The tooltip
+  is confined to its row's width (`left: 0; right: 0; width: auto`) and
+  wraps, because the sticky nav scrolls and would clip anything wider. A
+  focused row drops the mask and shows a 2px accent outline inset 2px, so
+  the focus ring is never masked away. The outline is extracted
+  server-side from the stored HTML's 4f anchors; both rendered copies of
+  the nav carry it, and no JS is involved.
 - The duplication is server-side and free; only one copy is ever displayed,
   so screen readers see a single nav.
+
+**Pager.** After the article, the template emits the previous and next
+pages in nav order, server-side, no JS:
+
+```html
+<nav class="docs-pager" aria-label="pager">
+  <a class="pager-prev" href="…" rel="prev">
+    <span class="pager-dir">← prev // 01</span>
+    <span class="pager-title">API Guide</span>
+  </a>
+  <a class="pager-next" href="…" rel="next">
+    <span class="pager-dir">next // 03</span>
+    <span class="pager-title">Wire Format</span>
+  </a>
+</nav>
+```
+
+A two-column grid (`--sp-4` gap, `--prose-max` wide) under a `--bw-rule`
+ink rule. Each link is a hairline box (accent border on hover): the
+direction and the target's nav number in `--fs-micro` uppercase muted,
+then its title in mono 700 `--fs-title`. Next always sits in the right
+column, right-aligned, so on the first page the left column is empty and
+on the last page the right one is.
+
+**404 inside a project.** A missing page in a known project renders the
+not-found block (section 3.1 shell, 404 status) inside the docs shell, with
+that project's nav and no active item, so the reader has a way back in.
+Every not-found block links `seek to 0x0000` (home) and `projects`, both
+accent and underlined.
 
 ### 4e. Footnotes
 
@@ -622,9 +738,12 @@ h2 only:
   h2 elements, formatted `0x%02x`. `0x01`, `0x02`, … Reordering headings
   renumbers labels at the next render; the ids do not move, so old links keep
   working even when the number shown has changed.
-- Styling: h2 is a baseline flex row, gap `--sp-4`, mono 700 `--fs-h2`
-  uppercase; the anchor is a bordered chip, `--fs-code` accent on a hairline
-  border, accent border on hover, no underline ever.
+- Styling: h2 is a block (never flex: a flex row splits every text run and
+  code span into its own item, with gaps mid-sentence and no wrapping),
+  mono 700 `--fs-h2` uppercase; the anchor is an `inline-block` bordered
+  chip leading the text with `margin-right: --sp-4`, `--fs-code` accent on
+  a hairline border, accent border on hover, no underline ever. Code in
+  the heading keeps its case (3.2).
 - h3 and deeper: id only (same slug rule), no visible chip. If an article
   ever needs visible h3 anchors, that is a design addition, not a renderer
   default.
@@ -648,8 +767,8 @@ phone boards were drawn at, not a breakpoint.
 
 **`max-width: 480px`** (density and reflow)
 
-- Token overrides: `--fs-ui`, `--fs-code`, `--fs-prose`, `--page-pad`
-  (section 1).
+- Token overrides: `--fs-h1` (28px, so a long title fits), `--fs-ui`,
+  `--fs-code`, `--fs-prose`, `--page-pad` (section 1).
 - Hexdump swaps to the 8-byte variant (4b).
 - `code-tabs` tab row becomes the two by two grid (4a).
 - Record rows stack (3.5); archive rows drop tags under the title (3.6).
@@ -664,19 +783,22 @@ Nothing else may introduce a media query without adding it to this section.
 The complete list. Both are custom elements that enhance markup already
 working without them, per CLAUDE.md.
 
-1. **`<code-tabs>`** (4a): builds the tab row, toggles `hidden` on sections,
-   syncs instances through the `codepuke:lang` document event, anchors the
-   clicked block on switch, and persists to `localStorage["codepuke:lang"]`
-   only where no `data-default` context applies. Roughly fifty lines.
-   Without it: all variants visible with labels.
+1. **`<code-tabs>`** (4a): leaves one-language blocks alone; otherwise
+   builds the tab row with the full ARIA tabs pattern (ids, controls and
+   labels, roving tabindex, arrow/Home/End keys), toggles `hidden` on
+   sections, syncs instances through the `codepuke:lang` document event,
+   anchors the clicked block on switch, and persists to
+   `localStorage["codepuke:lang"]` only where no `data-default` context
+   applies. Roughly eighty lines. Without it: all variants visible with
+   labels.
 2. **`<scroll-box>`** (4c): measures `scrollWidth` against `clientWidth`,
-   toggles `data-overflow`, re-measures via one ResizeObserver. Roughly
-   twenty lines. Without it: native horizontal scroll with a styled,
-   always-visible scrollbar.
+   toggles `data-overflow` and the overflowing child's `tabindex`,
+   re-measures via one ResizeObserver. Roughly twenty-five lines. Without
+   it: native horizontal scroll with a styled, always-visible scrollbar.
 
-The docs contents bar, the theme switch, the hexdump reflow, jump links, tag
-filters, and pagination are all zero-JS: native elements, media queries, and
-real URLs.
+The docs contents bar, the project switcher, the docs pager, the theme
+switch, the hexdump reflow, jump links, tag filters, and pagination are all
+zero-JS: native elements, media queries, and real URLs.
 
 ---
 
@@ -707,5 +829,6 @@ Repeated here because it constrains the CSS: families and projects are
 database rows, seeded by migration. The family header (3.7), the projects
 index, the home aside, and the docs project switcher must all render from
 query results with no per-family styling, no per-family templates, and no
-ordering encoded in the presentation. Adding a family is an insert. If a CSS
+ordering encoded in the presentation. The docs project switcher (4d) lists
+the current project's family from the same query as the projects page. Adding a family is an insert. If a CSS
 rule ever needs to know a family's name, the rule is wrong.

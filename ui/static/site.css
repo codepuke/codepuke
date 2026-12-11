@@ -10,17 +10,17 @@
   --color-ink:        #161c12;
   --color-ink-muted:  #5e6b56;
   --color-border:     #c2cdb5;
-  --color-accent:     #4a8a00;
+  --color-accent:     #3d7300;
   --color-on-accent:  #f2f5ec;
   --color-code-bg:    #e9eeda;
 
   /* syntax, by role */
-  --syn-keyword:  #4a8a00;
-  --syn-string:   #8a6d1a;
-  --syn-function: #1f7a68;
+  --syn-keyword:  #3d7300;
+  --syn-string:   #806518;
+  --syn-function: #1e7564;
   --syn-type:     #3f6b2a;
-  --syn-number:   #a05a20;
-  --syn-comment:  #8a9480;
+  --syn-number:   #9c581f;
+  --syn-comment:  var(--color-ink-muted);
 
   /* type */
   --font-mono:  ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas,
@@ -78,7 +78,7 @@
     --color-bg:         #0b0d0a;
     --color-surface:    #11150e;
     --color-ink:        #d6e0cf;
-    --color-ink-muted:  #68765f;
+    --color-ink-muted:  #7d8b73;
     --color-border:     #242e1e;
     --color-accent:     #a4f43b;
     --color-on-accent:  #0b0d0a;
@@ -89,12 +89,13 @@
     --syn-function: #7cd4c0;
     --syn-type:     #b7e6a2;
     --syn-number:   #e09a66;
-    --syn-comment:  #566249;
+    --syn-comment:  var(--color-ink-muted);
   }
 }
 
 @media (max-width: 480px) {
   :root {
+    --fs-h1:    28px;
     --fs-ui:    13.5px;
     --fs-code:  12.5px;
     --fs-prose: 15px;
@@ -216,6 +217,8 @@ h1, h2, h3, h4, p, ul, ol, figure { margin: 0; }
 .chroma .ln, .chroma .lnt          { color: var(--color-ink-muted); margin-right: var(--sp-3); }
 .chroma .hl                        { background: var(--color-surface); display: block; }
 
+pre { tab-size: 4; }
+
 pre.chroma, .chroma pre {
   margin: 0;
   padding: var(--sp-4);
@@ -264,7 +267,17 @@ pre.chroma, .chroma pre {
 .prose-body {
   font: var(--fs-prose) / var(--lh-prose) var(--font-prose);
 }
-.prose-body a { color: var(--color-accent); }
+/* Prose links are accent and underlined: in light mode the accent sits
+   only 3:1 from body text, so color alone does not mark a link. The 0x
+   chips and footnote markers are never underlined. */
+.prose-body a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.prose-body a.offset-anchor,
+.prose-body a.footnote-ref,
+.prose-body a.footnote-backref { text-decoration: none; }
 .prose-body p, .prose-body ul, .prose-body ol,
 .prose-body scroll-box, .prose-body figure, .prose-body table,
 .prose-body code-tabs, .prose-body blockquote {
@@ -282,6 +295,8 @@ pre.chroma, .chroma pre {
   padding: 1px var(--sp-1);
 }
 .prose-body pre code { background: none; padding: 0; }
+.prose-body h2 code, .prose-body h3 code { text-transform: none; }
+.prose-body td code { overflow-wrap: anywhere; }
 .prose-body blockquote {
   border-left: var(--bw-bar) solid var(--color-accent);
   padding-left: var(--sp-4);
@@ -303,6 +318,7 @@ pre.chroma, .chroma pre {
 .article-title {
   font: 800 var(--fs-h1) / var(--lh-tight) var(--font-mono);
   text-transform: uppercase;
+  overflow-wrap: anywhere;
   margin-bottom: var(--sp-6);
 }
 .index-title {
@@ -319,6 +335,16 @@ pre.chroma, .chroma pre {
 .docs-nav-column {
   border-right: var(--bw-rule) solid var(--color-ink);
   padding-right: var(--sp-5);
+}
+/* The sidebar nav stays in view on long pages and scrolls on its own when
+   it is taller than the window. */
+.docs-nav-column > .docs-nav {
+  position: sticky;
+  top: var(--sp-4);
+  max-height: calc(100vh - var(--sp-6));
+  overflow-y: auto;
+  scrollbar-color: var(--color-ink-muted) var(--color-surface);
+  scrollbar-width: thin;
 }
 .docs-content { padding-left: var(--sp-6); min-width: 0; }
 
@@ -553,6 +579,7 @@ code-tabs .ct-label {
   padding: var(--sp-2) var(--sp-3);
 }
 code-tabs pre.chroma { border: none; }
+.prose-body code-tabs scroll-box { margin: 0; }
 code-tabs[data-active] .ct-label { display: none; }
 
 .ct-tabs {
@@ -574,6 +601,10 @@ code-tabs[data-active] .ct-label { display: none; }
   background: var(--color-accent);
   color: var(--color-on-accent);
   font-weight: 700;
+}
+.ct-tabs button:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: -4px;
 }
 
 /* 4b. hexdump */
@@ -603,6 +634,10 @@ scroll-box > * {
   scrollbar-color: var(--color-ink-muted) var(--color-surface);
   scrollbar-width: thin;
 }
+scroll-box > :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+/* A table scrolls as a block; its cells keep their table layout. */
+scroll-box > table { display: block; }
+.prose-body scroll-box > table { margin: 0; }
 scroll-box > *::-webkit-scrollbar { height: 8px; }
 scroll-box > *::-webkit-scrollbar-track { background: var(--color-surface); }
 scroll-box > *::-webkit-scrollbar-thumb { background: var(--color-ink-muted); }
@@ -627,6 +662,10 @@ scroll-box[data-overflow]::after {
   width: 44px;
   pointer-events: none;
   background: linear-gradient(to right, transparent, var(--color-code-bg));
+}
+/* Tables sit on the page ground, not a code fill. */
+scroll-box[data-overflow]:has(> table)::after {
+  background: linear-gradient(to right, transparent, var(--color-bg));
 }
 
 .fig {
@@ -719,11 +758,21 @@ scroll-box[data-overflow]::after {
   -webkit-mask-image: linear-gradient(to right, black 82%, transparent);
 }
 .docs-nav .nav-sub a:hover { color: var(--color-accent); }
+.docs-nav .nav-sub a:focus-visible {
+  mask-image: none;
+  -webkit-mask-image: none;
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
 .docs-nav .nav-sub a span { color: var(--color-accent); margin-right: var(--sp-2); }
-.docs-nav .nav-sub li:hover::after {
+/* The full-title tooltip stays inside its row's width (the sticky nav
+   scrolls, so anything wider would be clipped) and wraps instead. */
+.docs-nav .nav-sub li:hover::after,
+.docs-nav .nav-sub li:focus-within::after {
   content: attr(data-title);
   position: absolute;
-  left: var(--sp-6);
+  left: 0;
+  right: 0;
   top: 100%;
   z-index: 1;
   background: var(--color-surface);
@@ -731,8 +780,9 @@ scroll-box[data-overflow]::after {
   padding: var(--sp-1) var(--sp-2);
   font-size: var(--fs-micro);
   color: var(--color-ink);
-  width: max-content;
-  max-width: 240px;
+  width: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .docs-toc { display: none; margin-bottom: var(--sp-5); }
@@ -792,19 +842,21 @@ scroll-box[data-overflow]::after {
 .footnote-backref { color: var(--color-accent); }
 
 /* 4f. heading anchors */
+/* h2 is a block so its text wraps as one run; the chip leads it inline. */
 .prose-body h2 {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-4);
+  display: block;
   font: 700 var(--fs-h2) / var(--lh-tight) var(--font-mono);
   text-transform: uppercase;
 }
 .offset-anchor {
+  display: inline-block;
+  margin-right: var(--sp-4);
   font: var(--fs-code) var(--font-mono);
   color: var(--color-accent);
   border: var(--bw-hairline) solid var(--color-border);
   padding: 1px var(--sp-2);
   text-transform: none;
+  vertical-align: baseline;
 }
 .offset-anchor:hover { border-color: var(--color-accent); }
 
