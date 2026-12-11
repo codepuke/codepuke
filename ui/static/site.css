@@ -297,7 +297,7 @@ pre.chroma, .chroma pre {
 .prose-body pre code { background: none; padding: 0; }
 .prose-body h2 code, .prose-body h3 code,
 .prose-body th code { text-transform: none; }
-.prose-body td code { overflow-wrap: anywhere; }
+.prose-body td code { white-space: nowrap; }
 .prose-body blockquote {
   border-left: var(--bw-bar) solid var(--color-accent);
   padding-left: var(--sp-4);

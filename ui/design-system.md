@@ -304,8 +304,9 @@ Used by articles and any long-form page.
   markers (4e) are never underlined.
 - Inline code: mono `--fs-code` on `--color-code-bg`. Inside an uppercase
   heading or table header it keeps its case (`text-transform: none`): an
-  identifier is never shown in a case it does not have. Inside a table cell it may break
-  anywhere.
+  identifier is never shown in a case it does not have. Inside a table cell it
+  never wraps (`white-space: nowrap`): a wide table scrolls (4c), so an
+  identifier stays whole instead of breaking mid-word on a phone.
 - `pre { tab-size: 4 }`: Go snippets are tab-indented.
 - h2: the offset-anchor contract, section 4f.
 - Phone: full width, `--page-pad` handles the gutter, nothing else changes.
