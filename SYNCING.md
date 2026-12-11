@@ -74,19 +74,66 @@ Markdown files in the repo's `docs/` directory (`cmd/gq/docs/` for gq).
 - Nav order is filename order. Number the files to control it:
   `00-overview.md`, `01-installation.md`. The numeric prefix is stripped
   from the slug, so `00-overview.md` becomes `/docs/<project>/overview`.
-- The page title comes from front matter when present, else the first `# `
-  heading, else the slug:
+- The page title comes from front matter when present, else a leading
+  `# ` heading, else the first `# ` heading outside fenced code, else the
+  slug:
 
   ```markdown
   ---
   title: Reading Streams
+  description: How to read a gob stream value by value.
   ---
   ```
 
   Front matter is flat `key: value` pairs only, and it is stripped from the
-  published body.
+  published body. A value may be wrapped in one pair of `"` or `'` quotes,
+  as YAML requires when it contains `: ` (`title: "gq: a jq for gob
+  streams"`); the quotes are stripped, and `\"` inside double quotes is a
+  quote.
+- Keep the `# Title` line at the top of the file: GitHub readers need it.
+  Sync drops a leading `# ` heading from the published body, because the
+  site renders the title as the page's h1 itself.
+- The page description (the `<meta name="description">` and link-preview
+  text) is front matter's `description`, else the first paragraph as plain
+  text, cut to 160 characters. Set `description` when the page does not
+  open with a paragraph that summarizes it.
+- The project version the site shows is the newest tag reachable from the
+  synced commit (`git describe --tags --abbrev=0`); untagged repos show
+  none.
 - Docs may use GFM, footnotes, fenced code, and `:::examples <topic>` blocks
-  (which expand to the tabbed snippet viewer for that topic).
+  (which expand to the tabbed snippet viewer for that topic). On GitHub an
+  `:::examples` line shows as a bare line of text; that is accepted.
+
+### Links
+
+Write links so they work on GitHub; the site rewrites them when it renders
+the page. Each source in `sources.json` names its GitHub `repo`
+(`codepuke/gobspect`), which these rules use:
+
+- A relative link whose last segment has an extension resolves from the
+  linking file's own path. If it lands on a synced doc it becomes that
+  page, fragment kept: `02-opaque-types.md#built-in-decoders` from
+  gobspect's `docs/01-api.md` becomes
+  `/docs/gobspect/opaque-types#built-in-decoders`, and
+  `../cmd/gq/docs/00-overview.md` becomes `/docs/gq/overview`. Any other
+  file becomes `https://github.com/<repo>/blob/<ref>/<path>`, so
+  `../README.md` and `../testdata/demo_data.gob` still work.
+- A link to another repo's doc is a GitHub blob URL,
+  `https://github.com/codepuke/<repo>/blob/main/docs/00-overview.md`. When
+  that file is a synced doc the site links its page instead; any ref works.
+- Everything else is left alone: bare slugs (`installation`, which resolve
+  against the current page), `/docs/...` paths, `#fragment` links, and
+  other URLs.
+- Fragments are GitHub's heading anchors: lowercase; letters, marks,
+  numbers, `_` and `-` kept; each space a `-`; everything else dropped;
+  repeats get `-1`, `-2`. The site gives headings the same ids, so an
+  anchor that works on GitHub works here.
+
+`cmd/sync` checks every link and prints a warning for a target missing
+from its repository, a `.md` target that is not a synced doc (it stays a
+GitHub link), a site page that does not exist, and a fragment the target
+page has no heading for. Warnings do not fail the sync; fix them in the
+repo that owns the doc.
 
 ## Running a sync
 
@@ -102,6 +149,8 @@ would make every topic directory look like a broken package to the Go
 toolchain, and the site derives the language from the filename stem, never
 the extension.
 
-Then commit the regenerated `content/` tree here. Sync reads each repo at
-the ref pinned in `sources.json` (currently `main` for all), via git, so
-uncommitted changes in a sibling repo are invisible to it.
+The tests render every synced doc and fail on a link into `/docs` that does
+not land (a missing page or heading), the same findings sync printed as
+warnings. Then commit the regenerated `content/` tree here. Sync reads each
+repo at the ref pinned in `sources.json` (currently `main` for all), via
+git, so uncommitted changes in a sibling repo are invisible to it.

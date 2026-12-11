@@ -19,6 +19,7 @@ import (
 	highlighting "github.com/yuin/goldmark-highlighting/v2"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
+	extast "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/renderer/html"
@@ -28,7 +29,10 @@ import (
 
 // RenderVersion is stamped on every stored render. Bump it whenever the
 // pipeline's output changes shape, then run codepuke reflow.
-const RenderVersion = 1
+//
+// 2: heading ids follow GitHub's slugs, links resolve through
+// WithLinkResolver, and tables render inside scroll-box.
+const RenderVersion = 2
 
 // Options configures a Pipeline.
 type Options struct {
@@ -72,7 +76,11 @@ func New(opts Options) *Pipeline {
 		),
 		goldmark.WithParserOptions(
 			parser.WithAttribute(),
-			parser.WithASTTransformers(util.Prioritized(headingAnchors{}, 100)),
+			parser.WithASTTransformers(
+				util.Prioritized(headingAnchors{}, 100),
+				util.Prioritized(linkRewriter{}, 100),
+				util.Prioritized(tableScrollBoxes{}, 100),
+			),
 			parser.WithBlockParsers(util.Prioritized(directiveParser{}, 500)),
 		),
 		goldmark.WithRendererOptions(
@@ -95,6 +103,51 @@ func scrollBoxWrapper(w util.BufWriter, c highlighting.CodeBlockContext, enterin
 	}
 }
 
+// tableScrollBoxes wraps every GFM table in a scrollBox node, so a wide
+// table scrolls inside the column like code does (design-system.md 4c)
+// instead of widening the page.
+type tableScrollBoxes struct{}
+
+func (tableScrollBoxes) Transform(doc *ast.Document, reader text.Reader, pc parser.Context) {
+	var tables []ast.Node
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if entering && n.Kind() == extast.KindTable {
+			tables = append(tables, n)
+			return ast.WalkSkipChildren, nil
+		}
+		return ast.WalkContinue, nil
+	})
+	for _, table := range tables {
+		box := &scrollBox{}
+		parent := table.Parent()
+		parent.ReplaceChild(parent, table, box)
+		box.AppendChild(box, table)
+	}
+}
+
+// scrollBox is a <scroll-box> around block content the pipeline did not
+// highlight itself (tables).
+type scrollBox struct {
+	ast.BaseBlock
+}
+
+var kindScrollBox = ast.NewNodeKind("ScrollBox")
+
+func (*scrollBox) Kind() ast.NodeKind { return kindScrollBox }
+
+func (n *scrollBox) Dump(source []byte, level int) {
+	ast.DumpHelper(n, source, level, nil, nil)
+}
+
+func renderScrollBox(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+	if entering {
+		_, _ = w.WriteString("<scroll-box>")
+	} else {
+		_, _ = w.WriteString("</scroll-box>\n")
+	}
+	return ast.WalkContinue, nil
+}
+
 // nodeRenderer renders the nodes this package invents.
 type nodeRenderer struct {
 	p *Pipeline
@@ -102,6 +155,7 @@ type nodeRenderer struct {
 
 func (r *nodeRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 	reg.Register(kindAnchorChip, renderAnchorChip)
+	reg.Register(kindScrollBox, renderScrollBox)
 	reg.Register(kindDirectiveBlock, func(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
 		return renderDirective(w, r.p, node, entering)
 	})
@@ -112,6 +166,7 @@ type RenderOption func(*renderOpts)
 
 type renderOpts struct {
 	examplesDefault string
+	linkResolver    LinkResolver
 }
 
 // WithExamplesDefault stamps data-default="<lang>" on every code-tabs block
@@ -136,6 +191,9 @@ func (p *Pipeline) Render(ctx context.Context, source []byte, opts ...RenderOpti
 	}
 	pctx := parser.NewContext()
 	pctx.Set(defaultLangKey, o.examplesDefault)
+	if o.linkResolver != nil {
+		pctx.Set(linkResolverKey, o.linkResolver)
+	}
 	doc := p.md.Parser().Parse(text.NewReader(source), parser.WithContext(pctx))
 
 	slots, err := p.renderMermaid(ctx, doc, source)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,7 +92,7 @@ func TestSync(t *testing.T) {
 	}})
 
 	out := filepath.Join(base, "content")
-	require.NoError(t, run(sourcesPath, out))
+	require.NoError(t, run(sourcesPath, out, io.Discard, io.Discard))
 
 	t.Run("snippets extracted and dedented", func(t *testing.T) {
 		goCode, err := os.ReadFile(filepath.Join(out, "examples", "encode-struct", "go.txt"))
@@ -155,7 +156,7 @@ func TestSync(t *testing.T) {
 
 	t.Run("rerun is deterministic", func(t *testing.T) {
 		out2 := filepath.Join(base, "content2")
-		require.NoError(t, run(sourcesPath, out2))
+		require.NoError(t, run(sourcesPath, out2, io.Discard, io.Discard))
 		m1, err := os.ReadFile(filepath.Join(out, "manifest.json"))
 		require.NoError(t, err)
 		m2, err := os.ReadFile(filepath.Join(out2, "manifest.json"))
@@ -184,7 +185,7 @@ func TestSyncRefPinning(t *testing.T) {
 		{Name: "repo", Path: repo, Ref: "v1", Lang: "go"},
 	}})
 	out := filepath.Join(base, "content")
-	require.NoError(t, run(sourcesPath, out))
+	require.NoError(t, run(sourcesPath, out, io.Discard, io.Discard))
 
 	_, err := os.Stat(filepath.Join(out, "examples", "encode-struct", "go.txt"))
 	assert.NoError(t, err, "content at the pinned tag is synced")
@@ -212,13 +213,49 @@ func TestSyncVersion(t *testing.T) {
 			Projects: []projectSpec{{Slug: "a", Docs: "docs"}, {Slug: "b"}}},
 	}})
 	out := filepath.Join(base, "content")
-	require.NoError(t, run(sourcesPath, out))
+	require.NoError(t, run(sourcesPath, out, io.Discard, io.Discard))
 
 	m, err := content.LoadManifest(os.DirFS(out))
 	require.NoError(t, err)
 	require.Len(t, m.Sources[0].Projects, 2)
 	assert.Equal(t, "v0.2.0", m.Sources[0].Projects[0].Version, "newest tag reachable from the synced commit")
 	assert.Equal(t, "v0.2.0", m.Sources[0].Projects[1].Version, "projects sharing a repo share its version")
+}
+
+func TestSyncLinkWarnings(t *testing.T) {
+	t.Parallel()
+
+	overview := "Links: [good](01-api.md#good-heading), [bad anchor](01-api.md#nope), " +
+		"[gone](05-gone.md), [readme](../README.md), [changelog](../CHANGELOG.md), " +
+		"[data](../demo.gob), [slug](api#good-heading), [bad slug](missing), " +
+		"[self](#intro), [self bad](#zzz), [site](/docs/gorepo/api), [root](/docs/gorepo), " +
+		"[ext](https://example.com/x.md), " +
+		"[gh](https://github.com/codepuke/gorepo/blob/main/docs/01-api.md#nope2).\n\n## Intro\n"
+	repo := initRepo(t, map[string]string{
+		"docs/00-overview.md": overview,
+		"docs/01-api.md":      "# API\n\n## Good heading\n",
+		"README.md":           "# readme\n",
+		"demo.gob":            "\x00",
+	})
+	base := t.TempDir()
+	sourcesPath := writeSources(t, base, sourcesFile{Sources: []sourceSpec{
+		{Name: "gorepo", Repo: "codepuke/gorepo", Path: repo, Ref: "HEAD", Lang: "go",
+			Projects: []projectSpec{{Slug: "gorepo", Docs: "docs"}}},
+	}})
+
+	var stderr strings.Builder
+	require.NoError(t, run(sourcesPath, filepath.Join(base, "content"), io.Discard, &stderr))
+
+	const prefix = "sync: warning: gorepo: docs/00-overview.md: link "
+	assert.Equal(t, []string{
+		prefix + `"01-api.md#nope" resolves to /docs/gorepo/api#nope, and that page has no such heading`,
+		prefix + `"05-gone.md" points at docs/05-gone.md, which is not in gorepo`,
+		prefix + `"../README.md" points at README.md in gorepo, which is not a synced doc, so it stays a GitHub link`,
+		prefix + `"../CHANGELOG.md" points at CHANGELOG.md, which is not in gorepo`,
+		prefix + `"missing" resolves to /docs/gorepo/missing, which is not a docs page`,
+		prefix + `"#zzz" resolves to /docs/gorepo/overview#zzz, and that page has no such heading`,
+		prefix + `"https://github.com/codepuke/gorepo/blob/main/docs/01-api.md#nope2" resolves to /docs/gorepo/api#nope2, and that page has no such heading`,
+	}, strings.Split(strings.TrimSpace(stderr.String()), "\n"))
 }
 
 func TestDropLeadingTitle(t *testing.T) {
@@ -297,7 +334,7 @@ func TestSyncErrors(t *testing.T) {
 			{Name: "a", Path: a, Ref: "HEAD", Lang: "go"},
 			{Name: "b", Path: b, Ref: "HEAD", Lang: "go"},
 		}})
-		err := run(sourcesPath, filepath.Join(base, "content"))
+		err := run(sourcesPath, filepath.Join(base, "content"), io.Discard, io.Discard)
 		require.ErrorContains(t, err, `topic "encode-struct" already provided in a`)
 	})
 
@@ -308,7 +345,7 @@ func TestSyncErrors(t *testing.T) {
 		sourcesPath := writeSources(t, base, sourcesFile{Sources: []sourceSpec{
 			{Name: "a", Path: repo, Ref: "HEAD", Lang: "ruby"},
 		}})
-		err := run(sourcesPath, filepath.Join(base, "content"))
+		err := run(sourcesPath, filepath.Join(base, "content"), io.Discard, io.Discard)
 		require.ErrorContains(t, err, `unknown lang "ruby"`)
 	})
 
@@ -319,7 +356,7 @@ func TestSyncErrors(t *testing.T) {
 		sourcesPath := writeSources(t, base, sourcesFile{Sources: []sourceSpec{
 			{Name: "a", Repo: "https://github.com/codepuke/a", Path: repo, Ref: "HEAD", Lang: "go"},
 		}})
-		err := run(sourcesPath, filepath.Join(base, "content"))
+		err := run(sourcesPath, filepath.Join(base, "content"), io.Discard, io.Discard)
 		require.ErrorContains(t, err, "is not owner/name")
 	})
 
@@ -330,7 +367,7 @@ func TestSyncErrors(t *testing.T) {
 		sourcesPath := writeSources(t, base, sourcesFile{Sources: []sourceSpec{
 			{Name: "a", Path: repo, Ref: "does-not-exist", Lang: "go"},
 		}})
-		err := run(sourcesPath, filepath.Join(base, "content"))
+		err := run(sourcesPath, filepath.Join(base, "content"), io.Discard, io.Discard)
 		require.ErrorContains(t, err, "resolve")
 	})
 
@@ -341,7 +378,7 @@ func TestSyncErrors(t *testing.T) {
 		sourcesPath := writeSources(t, base, sourcesFile{Sources: []sourceSpec{
 			{Name: "a", Path: repo, Ref: "HEAD", Lang: "go"},
 		}})
-		err := run(sourcesPath, filepath.Join(base, "content"))
+		err := run(sourcesPath, filepath.Join(base, "content"), io.Discard, io.Discard)
 		require.ErrorContains(t, err, "bad.go")
 		require.ErrorContains(t, err, "never closed")
 	})

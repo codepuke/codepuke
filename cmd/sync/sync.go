@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -66,7 +67,9 @@ var (
 // link previews show.
 const descriptionMax = 160
 
-func run(sourcesPath, outDir string) error {
+// run rebuilds outDir from the sources file, printing a line per source to
+// stdout and link warnings to stderr.
+func run(sourcesPath, outDir string, stdout, stderr io.Writer) error {
 	raw, err := os.ReadFile(sourcesPath)
 	if err != nil {
 		return err
@@ -82,10 +85,11 @@ func run(sourcesPath, outDir string) error {
 
 	var (
 		manifest     content.Manifest
-		snippetFiles = map[string]string{} // content-relative path -> code
-		docFiles     = map[string]string{} // content-relative path -> body
-		seenVariant  = map[string]string{} // topic/lang -> source name
-		seenProject  = map[string]string{} // project slug -> source name
+		snippetFiles = map[string]string{}          // content-relative path -> code
+		docFiles     = map[string]string{}          // content-relative path -> body
+		seenVariant  = map[string]string{}          // topic/lang -> source name
+		seenProject  = map[string]string{}          // project slug -> source name
+		repoFiles    = map[string]map[string]bool{} // source name -> tracked paths
 	)
 
 	for _, src := range sources.Sources {
@@ -126,7 +130,10 @@ func run(sourcesPath, outDir string) error {
 		}
 		var pages []docPage
 
+		files := map[string]bool{}
+		repoFiles[src.Name] = files
 		err = forEachFile(repoPath, commit, func(name string, data []byte) error {
+			files[name] = true
 			if strings.HasSuffix(name, info.ScanExt) {
 				snippets, err := extractSnippets(data, info.CommentPrefix)
 				if err != nil {
@@ -218,9 +225,12 @@ func run(sourcesPath, outDir string) error {
 		}
 
 		manifest.Sources = append(manifest.Sources, ms)
-		fmt.Printf("%s @ %s: %d topics, %d docs\n", src.Name, commit[:12], len(ms.Topics), len(pages))
+		fmt.Fprintf(stdout, "%s @ %s: %d topics, %d docs\n", src.Name, commit[:12], len(ms.Topics), len(pages))
 	}
 
+	for _, w := range checkLinks(&manifest, docFiles, repoFiles) {
+		fmt.Fprintln(stderr, "sync: warning:", w)
+	}
 	return writeOutput(outDir, &manifest, snippetFiles, docFiles)
 }
 

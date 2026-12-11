@@ -55,17 +55,14 @@ func syncDB(ctx context.Context, st *store.Store, pipeline *content.Pipeline) er
 		return err
 	}
 
+	links := content.NewDocLinks(manifest)
 	var keep []string
 	for _, src := range manifest.Sources {
 		for _, proj := range src.Projects {
 			for _, doc := range proj.Docs {
-				md, err := contentfs.FS.ReadFile(doc.File)
+				md, html, err := renderDoc(ctx, pipeline, links, src, doc)
 				if err != nil {
-					return fmt.Errorf("read %s: %w", doc.File, err)
-				}
-				html, err := pipeline.Render(ctx, md, content.WithExamplesDefault(src.Lang))
-				if err != nil {
-					return fmt.Errorf("render %s: %w", doc.File, err)
+					return err
 				}
 				if err := st.UpsertDoc(ctx, proj.Slug, doc.Slug, doc.Title, string(md), string(html), content.RenderVersion); err != nil {
 					return err
@@ -81,4 +78,21 @@ func syncDB(ctx context.Context, st *store.Store, pipeline *content.Pipeline) er
 	}
 	slog.Info("docs synced", "upserted", len(keep), "pruned", pruned)
 	return nil
+}
+
+// renderDoc reads one synced doc from the embedded content tree and renders
+// it in its project's context: examples open on the source's language, and
+// links written for GitHub resolve to site pages.
+func renderDoc(ctx context.Context, pipeline *content.Pipeline, links *content.DocLinks, src content.ManifestSource, doc content.ManifestDoc) (md, html []byte, err error) {
+	md, err = contentfs.FS.ReadFile(doc.File)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read %s: %w", doc.File, err)
+	}
+	html, err = pipeline.Render(ctx, md,
+		content.WithExamplesDefault(src.Lang),
+		content.WithLinkResolver(links.Resolver(src, doc.Source)))
+	if err != nil {
+		return nil, nil, fmt.Errorf("render %s: %w", doc.File, err)
+	}
+	return md, html, nil
 }

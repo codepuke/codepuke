@@ -16,7 +16,7 @@ func main() {
 	outDir := flag.String("out", "content", "content tree to rebuild")
 	flag.Parse()
 
-	if err := run(*sourcesPath, *outDir); err != nil {
+	if err := run(*sourcesPath, *outDir, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "sync:", err)
 		os.Exit(1)
 	}
