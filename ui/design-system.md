@@ -303,8 +303,8 @@ Used by articles and any long-form page.
   (`text-underline-offset: 0.15em`). The 0x chips (4f) and footnote
   markers (4e) are never underlined.
 - Inline code: mono `--fs-code` on `--color-code-bg`. Inside an uppercase
-  h2 or h3 it keeps its case (`text-transform: none`): an identifier is
-  never shown in a case it does not have. Inside a table cell it may break
+  heading or table header it keeps its case (`text-transform: none`): an
+  identifier is never shown in a case it does not have. Inside a table cell it may break
   anywhere.
 - `pre { tab-size: 4 }`: Go snippets are tab-indented.
 - h2: the offset-anchor contract, section 4f.

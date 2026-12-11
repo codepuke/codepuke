@@ -295,7 +295,8 @@ pre.chroma, .chroma pre {
   padding: 1px var(--sp-1);
 }
 .prose-body pre code { background: none; padding: 0; }
-.prose-body h2 code, .prose-body h3 code { text-transform: none; }
+.prose-body h2 code, .prose-body h3 code,
+.prose-body th code { text-transform: none; }
 .prose-body td code { overflow-wrap: anywhere; }
 .prose-body blockquote {
   border-left: var(--bw-bar) solid var(--color-accent);
@@ -875,6 +876,7 @@ scroll-box[data-overflow]:has(> table)::after {
 }
 .notfound p { margin-top: var(--sp-4); color: var(--color-ink-muted); }
 .notfound a { color: var(--color-accent); text-decoration: underline; }
+.docs-content > .notfound { padding-top: 0; }
 
 .home-intro { margin-bottom: var(--sp-7); }
 .home-intro .kicker { margin-top: var(--sp-2); }
