@@ -5,7 +5,8 @@ import "cmp"
 // Layout is the public page frame (design-system.md 3.1). description is
 // the page's summary for search results and link previews; empty falls
 // back to SiteDescription. The canonical URL comes from the request's Page
-// (WithPage), and pages without one (errors) get none.
+// (WithPage), and pages without one (errors) get none. The page content
+// sits between Cloudflare's email_off markers.
 templ Layout(title, description string) {
 	{{ description = cmp.Or(description, SiteDescription) }}
 	{{ canonical := pageFrom(ctx).CanonicalURL }}
@@ -38,7 +39,13 @@ templ Layout(title, description string) {
 				</nav>
 			</header>
 			<main class="site-main" id="main.content">
+				// Cloudflare's email obfuscation reads text such as
+				// pygob@v0.1.0 in an install command as an address and
+				// replaces it with a script-decoded link. Nothing on the
+				// site is an address to hide, so it is turned off here.
+				@templ.Raw("<!--email_off-->")
 				{ children... }
+				@templ.Raw("<!--/email_off-->")
 			</main>
 			<footer class="site-footer">
 				<span>codepuke.com</span>
