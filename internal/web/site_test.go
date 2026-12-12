@@ -214,6 +214,7 @@ func TestArticlePage(t *testing.T) {
 	assert.Contains(t, body, "The Second Record")
 	assert.Contains(t, body, `<scroll-box><pre class="chroma">`, "stored HTML passes through unescaped")
 	assert.Contains(t, body, `<span class="kd">func</span>`)
+	assert.NotContains(t, body, "copy-code", "copy buttons come from JS only, so a no-JS page has none")
 
 	code, _ = get(t, "/articles/nope")
 	assert.Equal(t, http.StatusNotFound, code)
@@ -409,6 +410,16 @@ func TestStatic(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	assert.Contains(t, body, `customElements.define("code-tabs"`)
 	assert.Contains(t, body, `customElements.define("scroll-box"`)
+	// Copy buttons (design-system.md 4g) exist only in JS: the server
+	// renders no markup for them.
+	assert.Contains(t, body, `button.setAttribute("aria-label", "Copy code")`)
+	assert.Contains(t, body, `navigator.clipboard.writeText`)
+	assert.Contains(t, body, `setAttribute("role", "status")`)
+
+	code, body = get(t, "/static/site.css")
+	require.Equal(t, http.StatusOK, code)
+	assert.Contains(t, body, ".copy-code {")
+	assert.Contains(t, body, ".visually-hidden {")
 
 	code, _ = get(t, ui.Asset("site.css"))
 	assert.Equal(t, http.StatusOK, code, "versioned asset URLs resolve")

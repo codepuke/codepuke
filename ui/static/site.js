@@ -1,5 +1,59 @@
 // The complete JS inventory (design-system.md section 6): two custom
-// elements that enhance markup already working without them.
+// elements that enhance markup already working without them, and the copy
+// buttons they add to code blocks.
+
+// 4g. Copy buttons: a "copy" chip on the top border of a code block (a
+// plain block's scroll-box, or a whole code-tabs block, which copies its
+// visible tab). The code's text goes to the clipboard; if the clipboard is
+// missing or refuses, the code is selected and the chip names the keys to
+// press. One status region, shared by every chip, announces the outcome.
+const copyKeys = /Mac|iP/.test(navigator.platform) ? "Cmd+C" : "Ctrl+C";
+let copyStatus;
+
+function addCopyButton(host, findPre) {
+  if (host.querySelector(":scope > .copy-code")) return;
+  if (!copyStatus) {
+    copyStatus = document.createElement("div");
+    copyStatus.className = "visually-hidden";
+    copyStatus.setAttribute("role", "status");
+    document.body.append(copyStatus);
+  }
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "copy-code";
+  button.setAttribute("aria-label", "Copy code");
+  button.textContent = "copy";
+  let timer;
+  const report = (label, message, ms) => {
+    button.textContent = label;
+    button.dataset.done = "";
+    // Empty first, so the same message twice is announced twice.
+    copyStatus.textContent = "";
+    setTimeout(() => (copyStatus.textContent = message), 100);
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      button.textContent = "copy";
+      delete button.dataset.done;
+      copyStatus.textContent = "";
+    }, ms);
+  };
+  button.addEventListener("click", async () => {
+    const pre = findPre();
+    if (!pre) return;
+    // Chroma's line numbers are not code, and without the final newline a
+    // pasted command waits for Enter.
+    const code = pre.cloneNode(true);
+    for (const n of code.querySelectorAll(".ln, .lnt")) n.remove();
+    try {
+      await navigator.clipboard.writeText(code.textContent.replace(/\n$/, ""));
+      report("copied", "Copied", 2000);
+    } catch {
+      getSelection().selectAllChildren(pre);
+      report(copyKeys, `Press ${copyKeys}`, 5000);
+    }
+  });
+  host.append(button);
+}
 
 // 4a. <code-tabs>: builds the tab row, toggles sections, and keeps every
 // instance on the page in sync. Page context beats stored preference: a
@@ -16,6 +70,7 @@ let codeTabsCount = 0;
 customElements.define("code-tabs", class extends HTMLElement {
   connectedCallback() {
     if (this.querySelector(":scope > .ct-tabs")) return;
+    addCopyButton(this, () => this.querySelector(":scope > section:not([hidden]) pre"));
     const sections = [...this.querySelectorAll(":scope > section")];
     if (sections.length < 2) return;
 
@@ -87,10 +142,14 @@ customElements.define("code-tabs", class extends HTMLElement {
 // 4c. <scroll-box>: toggles data-overflow when a line actually overflows,
 // so CSS can draw the chip and fade, and makes the overflowing child
 // focusable so a keyboard can scroll it. Without JS, native scroll remains.
+// A code block outside code-tabs gets its copy button here.
 customElements.define("scroll-box", class extends HTMLElement {
   connectedCallback() {
     const child = this.firstElementChild;
     if (!child) return;
+    if (child.matches("pre") && !this.closest("code-tabs")) {
+      addCopyButton(this, () => child);
+    }
     const measure = () => {
       if (child.scrollWidth > child.clientWidth) {
         this.setAttribute("data-overflow", "");

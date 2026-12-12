@@ -12,7 +12,8 @@ file. Where a contract says "the template emits", that is an instruction to the
 templ layer, expressed as the exact HTML it must produce.
 
 One design rule above all: every page works with JavaScript disabled. The full
-JS inventory is two small custom elements (section 6). Nothing else.
+JS inventory is two small custom elements and the copy buttons they add to
+code blocks (section 6). Nothing else.
 
 ---
 
@@ -94,6 +95,7 @@ tweak, not a product behavior.
   --docs-side:   264px;  /* docs sidebar width */
   --home-side:   300px;  /* home and project page aside width */
   --prose-max:   760px;  /* article measure */
+  --copy-w:      72px;   /* copy chip width: fits its longest label (4g) */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -476,6 +478,10 @@ does nothing (and on a phone, half of an empty two by two grid).
    switched, so the clicked block never moves even when other languages'
    variants are shorter or longer.
 
+Every code-tabs block, upgraded or not, also gets one copy button on its
+top border, copying the visible section's code (4g). The host is
+`position: relative` for it.
+
 Tab styling: `--fs-micro` uppercase mono chips, hairline border, muted;
 active tab gets accent fill with `--color-on-accent` text and 700 weight.
 Focus: a 2px ink outline inset 4px, visible on both the muted and the
@@ -485,8 +491,9 @@ border is the spacing).
 **Below 480px** the tab row is
 `display: grid; grid-template-columns: repeat(2, minmax(0, 1fr))`, buttons
 full-width and centered, `--sp-3 --sp-4` padding. Four languages form a two by
-two grid. This is a plain media query on `.ct-tabs`; the element does no
-measuring.
+two grid, under a `--sp-3` top padding band that keeps the full-width grid
+clear of the copy chip (4g). This is a plain media query on `.ct-tabs`; the
+element does no measuring.
 
 ### 4b. Hexdump strip
 
@@ -577,6 +584,15 @@ scroll-box[data-overflow]:has(> table)::after {
 
 A wide table therefore scrolls inside the column like code; it never
 widens the page.
+
+A scroll-box whose child is a `pre`, outside code-tabs, also gets the copy
+button (4g), appended after the `pre`. When that block overflows, the
+scrolls chip moves to the copy chip's left, so the two never touch:
+
+```css
+scroll-box[data-overflow]:has(> .copy-code)::before {
+  right: calc(10px + var(--copy-w) + var(--sp-2)); }
+```
 
 Figures keep their natural size and scroll; never shrink an SVG to fit a
 phone, the labels become unreadable.
@@ -751,6 +767,85 @@ h2 only:
 - These are unrelated to the list-row offsets (3.5), which are positional and
   page-local.
 
+### 4g. Copy buttons
+
+Every code block gets a copy button, and only JS creates it: the server
+emits no markup for it, so without JS there is no button and nothing else
+differs. `<scroll-box>` adds one to a code block outside code-tabs (4c);
+`<code-tabs>` adds one per block, which copies the visible section (4a).
+After upgrade:
+
+```html
+<scroll-box>
+  <pre class="chroma">…</pre>
+  <button type="button" class="copy-code" aria-label="Copy code">copy</button>
+</scroll-box>
+
+<code-tabs data-topic="encode-struct" data-active="go">
+  <nav class="ct-tabs" role="tablist">…</nav>
+  <section data-lang="go" …>…</section>
+  …
+  <button type="button" class="copy-code" aria-label="Copy code">copy</button>
+</code-tabs>
+
+<!-- once per page, last in <body>, shared by every button -->
+<div class="visually-hidden" role="status"></div>
+```
+
+**Behavior.**
+
+- A click writes the code with `navigator.clipboard.writeText`: the `pre`'s
+  text, without chroma line-number spans (`.ln`, `.lnt`) and without the
+  final newline, so a pasted command waits for Enter. The label reads
+  `copied` and the status region says "Copied"; both reset after two
+  seconds.
+- If the clipboard API is missing (an insecure origin) or rejects, the
+  button selects the `pre`'s contents, its label shows the keys (`Ctrl+C`,
+  or `Cmd+C` on Apple platforms) and the status says "Press Ctrl+C" (or
+  Cmd+C); both reset after five seconds. Nothing fails silently.
+- The accessible name stays "Copy code" in every state, which contains the
+  visible `copy` (label in name). The label change is for the eye; the
+  status region speaks. It is emptied before every message, so a second
+  copy is announced again.
+
+**Placement.** A chip on the block's top border at the right, half above
+it, like the scrolls chip: `top: -12px; right: 10px`, 24px tall (the
+minimum target size), `min-width: var(--copy-w)`. The upper half sits in
+the block's margin; the lower half sits in the `pre`'s `--sp-4` top
+padding, which code never enters, so the chip covers no code however far a
+long line scrolls. It is absolutely positioned and its width holds every
+label, so neither its arrival nor a label change moves anything.
+
+- Plain block: on the scroll-box's top border; the scrolls chip moves to its
+  left (4c).
+- code-tabs: on the code-tabs top border, above the tab row. From 481px up,
+  the tabs leave the row's right end empty (four labels fit beside the chip
+  at 481px). Below 480px the two by two grid is full width, so `.ct-tabs`
+  gets a `--sp-3` top padding band for the chip (4a, section 5). On a
+  one-language block the chip sits over the empty right end of the label
+  row.
+
+```css
+.copy-code {
+  position: absolute; top: -12px; right: 10px; z-index: 1;
+  min-width: var(--copy-w); height: 24px; padding: 0 var(--sp-2);
+  font: var(--fs-micro) / 22px var(--font-mono);
+  text-transform: uppercase; letter-spacing: var(--track-label);
+  color: var(--color-ink-muted); background: var(--color-code-bg);
+  border: var(--bw-hairline) solid var(--color-border); }
+.copy-code:hover, .copy-code[data-done] {
+  color: var(--color-accent); border-color: var(--color-accent); }
+.copy-code:focus-visible {
+  outline: 2px solid var(--color-accent); outline-offset: 2px; }
+```
+
+The chip's own `--color-code-bg` fill is its ground in both halves. Muted
+ink on it is 4.77:1 (light) and 5.20:1 (dark); the accent of the hover and
+done states is 4.85:1 and 13.93:1. The focus ring is the one a focused
+scroll-box child already gets. `z-index: 1` lifts the chip over the scroll
+fade. `.visually-hidden` is the usual clip pattern (1px box,
+`clip-path: inset(50%)`), used only for the status region.
+
 ---
 
 ## 5. Breakpoints
@@ -771,7 +866,8 @@ phone boards were drawn at, not a breakpoint.
 - Token overrides: `--fs-h1` (28px, so a long title fits), `--fs-ui`,
   `--fs-code`, `--fs-prose`, `--page-pad` (section 1).
 - Hexdump swaps to the 8-byte variant (4b).
-- `code-tabs` tab row becomes the two by two grid (4a).
+- `code-tabs` tab row becomes the two by two grid, with a `--sp-3` top band
+  for the copy chip (4a, 4g).
 - Record rows stack (3.5); archive rows drop tags under the title (3.6).
 - Card grid: one column.
 
@@ -782,7 +878,8 @@ Nothing else may introduce a media query without adding it to this section.
 ## 6. JavaScript inventory
 
 The complete list. Both are custom elements that enhance markup already
-working without them, per CLAUDE.md.
+working without them, per CLAUDE.md; the copy buttons (4g) are something
+they add, not a third element.
 
 1. **`<code-tabs>`** (4a): leaves one-language blocks alone; otherwise
    builds the tab row with the full ARIA tabs pattern (ids, controls and
@@ -796,6 +893,12 @@ working without them, per CLAUDE.md.
    toggles `data-overflow` and the overflowing child's `tabindex`,
    re-measures via one ResizeObserver. Roughly twenty-five lines. Without
    it: native horizontal scroll with a styled, always-visible scrollbar.
+3. **Copy buttons** (4g): one shared function, called by `<scroll-box>` for
+   a code block outside code-tabs and by `<code-tabs>` for its visible
+   section. Writes the code with `navigator.clipboard.writeText`, or
+   selects it and names the keys to press, and announces the outcome
+   through one shared `role="status"` region. Roughly fifty lines. Without
+   it: no button; the code is selectable as always.
 
 The docs contents bar, the project switcher, the docs pager, the theme
 switch, the hexdump reflow, jump links, tag filters, and pagination are all
