@@ -1,10 +1,8 @@
-// Go's time.Time implements GobEncoder (not BinaryMarshaler) and arrives on
-// the wire under the unqualified type name "Time".
+// gob sends a time.Time through its GobEncode method, under the unqualified
+// type name "Time". TimeCodec is a 'gob' codec, so the encoder writes the
+// Date the same way.
 const enc = new GobEncoder({ codecs: DEFAULT_CODECS });
-enc.encode(new Date('2009-11-10T23:00:00.000Z'), {
-  marshalerType: 'Time',
-  marshalerKind: 'gob',
-});
+enc.encode(new Date('2009-11-10T23:00:00.000Z'), { marshalerType: 'Time' });
 
 const when = decode<Date>(enc.bytes(), { codecs: DEFAULT_CODECS });
 when.toISOString(); // "2009-11-10T23:00:00.000Z"

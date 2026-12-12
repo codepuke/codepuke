@@ -1,6 +1,3 @@
-
-# Collections
-
 ## Slices
 
 A Python `list` encodes as a Go slice. The element type is inferred from the
@@ -18,6 +15,39 @@ Go map iteration order is unspecified, so two encodings of the same map may
 differ byte-for-byte while both being correct. Compare decoded values, never
 bytes, when maps are involved.
 
+### Struct, array and marshaler keys
+
+Go allows a struct or an array as a map key (`map[Point]int`,
+`map[[2]int]string`), but a Python `dict` key must be hashable. So a key
+decodes in hashable form: a struct as a `FrozenGobStruct`, an array as a
+`tuple`, at any depth and inside an `interface{}` key too, and a marshaler such
+as `uuid.UUID` as a `GobEncoded` (or its codec's value, such as `uuid.UUID`).
+
+`FrozenGobStruct` reads like a `GobStruct` and equals one with the same type
+name and fields, as a `frozenset` equals a `set`, but it cannot be changed. Its
+hash ignores field order. The encoder takes either, and takes a `tuple` as an
+array, so a decoded map re-encodes as it is:
+
+```python
+import pygob
+from pygob import FrozenGobStruct, Schema, GOB_INT
+
+PointSchema = Schema("Point", X=GOB_INT, Y=GOB_INT)
+data = pygob.encode({FrozenGobStruct("Point", PointSchema, X=3, Y=4): "here"})
+
+places = pygob.decode(data)
+key = next(iter(places))
+print(key)   # FrozenGobStruct('Point', X=3, Y=4)
+print(places[FrozenGobStruct(key.gob_type, key.gob_schema, X=3, Y=4)])   # here
+
+print(pygob.decode(pygob.encode({(1, 2): "a"})))   # {(1, 2): 'a'}
+```
+
+Build a lookup key from the decoded key's `gob_type`, as above, rather than
+from the Go type name: Go sends a struct type that it first reached as a map
+key or element with an empty name, so `gob_type` may be `""`. A key taken from
+iterating over the map always works.
+
 ## Arrays
 
 Gob distinguishes a fixed-size array from a slice. Pass `array_length` to encode
@@ -25,9 +55,12 @@ a list as an array.
 
 :::examples encode-array
 
-The fixed length is not preserved on the decoded value: a Go `[3]int` decodes to
-an ordinary 3-element Python `list`. Re-encoding with the correct `array_length`
-(or a schema using `ArrayOf`) restores it.
+A Go `[3]int` decodes to an ordinary 3-element Python `list`. Where the array
+sits in a struct, the struct's decoded schema keeps its type, `ArrayOf(GOB_INT,
+3)`, so the struct re-encodes with the array as it came. An array map key
+decodes to a `tuple`, which encodes as an array of its length. Only a top-level
+array comes back as a bare `list`, which encodes as a slice unless
+`array_length` is given.
 
 ## Empty collections
 
@@ -38,7 +71,7 @@ must be stated explicitly.
 
 ## Structs inside collections
 
-A dict is ambiguous — it could be a map or a struct — so a collection of structs
+A dict is ambiguous (it could be a map or a struct), so a collection of structs
 needs `elem_type` naming the struct's schema.
 
 :::examples slice-of-structs

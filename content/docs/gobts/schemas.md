@@ -1,8 +1,5 @@
-
-# Schemas and Types
-
 A `Schema` describes the shape of a Go type to the encoder. Schemas are required
-for encoding structs and are never needed for decoding — a gob stream carries
+for encoding structs and are never needed for decoding: a gob stream carries
 its own type definitions.
 
 :::examples define-schema
@@ -27,15 +24,53 @@ exported as constants; composites come from factory functions.
 | `MapOf(key, elem)` | `map[K]V` |
 | `ArrayOf(elem, n)` | `[N]T` |
 | `Marshaler(name, kind)` | a `GobEncoder` / `BinaryMarshaler` / `TextMarshaler` type |
+| `Schema.ref(() => S)` | a struct that is defined later or contains itself, such as `*Node` |
 | `SemanticType({...})` | a named Go type over a wire primitive |
 
 ## Nested structs
 
 A `Schema` is itself a valid field type, so structs nest directly with no
-wrapper. On the wire a nested struct field is unwrapped — raw delta-encoded
+wrapper. On the wire a nested struct field is unwrapped: raw delta-encoded
 bytes with no type definition and no byte-count prefix of its own.
 
 :::examples nested-struct
+
+## Recursive types
+
+A Go struct can contain itself through a pointer (`Next *Node`), a slice or a
+map, and two structs can contain each other. A schema cannot name itself in its
+own initializer, so such a field uses `Schema.ref()`, which looks the schema up
+when the encoder first needs it. TypeScript cannot infer the type of a constant
+whose initializer refers to it, so the schema needs an explicit type, built
+from an interface:
+
+```ts
+import { encode, Schema, GOB_INT, type FieldMap, type SchemaRef } from 'gobts';
+
+// type Node struct { V int; Next *Node }
+interface NodeFields extends FieldMap {
+  V: typeof GOB_INT;
+  Next: SchemaRef<Schema<NodeFields>>;
+}
+const NodeSchema: Schema<NodeFields> = new Schema('Node', {
+  V: GOB_INT,
+  Next: Schema.ref(() => NodeSchema),
+});
+
+const bytes = encode(
+  { V: 1n, Next: { V: 2n, Next: null } },
+  { schema: NodeSchema },
+);
+```
+
+`InferSchema` types a ref field as the struct or `null`, and `null` encodes as a
+nil pointer. A ref works anywhere a field type does, `SliceOf(Schema.ref(() =>
+TreeSchema))` included. The encoder gives each type its ID before describing its
+fields, so each recursive type is defined once, as Go defines it. A struct
+decoded from Go carries a schema whose recursive fields are refs too, so it
+re-encodes as it is. A type that contains itself through slices, arrays or
+maps alone, with no struct in the cycle (`type S []S`), is the exception: no
+schema can describe it (see [Limitations](05-limitations.md#limitations)).
 
 ## Deriving TypeScript types
 
@@ -50,11 +85,12 @@ a job for a validation library.
 
 ## Named Go types
 
-`SemanticType` maps a named Go type — `type Status string` — onto a TypeScript
-type, converting as it encodes.
+`SemanticType` maps a named Go type, such as `type Status string`, onto a
+TypeScript type, converting as it encodes.
 
 :::examples semantic-type
 
 The conversion is **encode-side only**. The decoder has no schema to infer the
 semantic type from, so it hands back the underlying wire primitive (`bigint`,
-`number`, `string`, …). Apply your own conversion after decoding.
+`number`, `string`, …). Apply your own conversion after decoding; the
+descriptor's own `decode` will do (`GOB_STATUS.decode(user.get('Status'))`).

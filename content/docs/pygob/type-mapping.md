@@ -1,6 +1,3 @@
-
-# Type Mapping & Limitations
-
 ## Type mapping
 
 | Go type | Python type (decoded) | Python type (encoded) |
@@ -10,39 +7,61 @@
 | `bool` | `bool` | `bool` |
 | `float64` | `float` | `float` |
 | `complex128` | `complex` | `complex` |
-| `string` | `str` | `str` |
+| `string` | `str` (see `string_errors` for bytes that are not UTF-8) | `str` |
 | `[]byte` | `bytes` | `bytes` |
 | `[]T` | `list` | `list` (with `elem_type` or schema) |
-| `[N]T` | `list` | `list` (with `array_length`) |
+| `[N]T` | `list` (`tuple` as a map key) | `list` (with `array_length`), or `tuple` |
 | `map[K]V` | `dict` | `dict` (with `key_type`/`elem_type` or schema) |
-| `struct` | `GobStruct` | `dict` + `Schema`, `GobStruct`, or `@gobstruct` dataclass |
-| `interface{}` | inner value | registered concrete type — see [Interface Values](interfaces) |
-| `GobEncoder` / `BinaryMarshaler` / `TextMarshaler` | `GobEncoded(name, bytes)`, or a custom type with a codec | `encode_gob_encoded()` |
-| `time.Time` (with `DEFAULT_CODECS`) | `datetime.datetime` | `encode_gob_encoded(dt, "Time")` |
-| `uuid.UUID` (with `DEFAULT_CODECS`) | `uuid.UUID` | `encode_gob_encoded(u, "UUID")` |
+| `struct` | `GobStruct` (`FrozenGobStruct` as a map key) | `dict` + `Schema`, `GobStruct`, `FrozenGobStruct`, or `@gobstruct` dataclass |
+| `interface{}` | inner value (a struct keeps its `go_name`) | `GobInterface(go_name, wire_type, value)`, or a struct; see [Interface Values](06-interfaces.md) |
+| `GobEncoder` / `BinaryMarshaler` / `TextMarshaler` | `GobEncoded(name, bytes, kind)`, or a custom type with a codec | `GobEncoded`, or a codec's type in a `Marshaler(name, kind)` field or via `encode_gob_encoded()` |
+| `time.Time` (with `DEFAULT_CODECS`) | `datetime.datetime`, or `GobEncoded` beyond its range | `datetime` in a `Marshaler("Time", "gob")` field, or `encode_gob_encoded(dt, "Time")` |
+| `uuid.UUID` (with `DEFAULT_CODECS`) | `uuid.UUID` | `uuid.UUID` in a `Marshaler("UUID", "binary")` field, or `encode_gob_encoded(u, "UUID")` |
 | `time.Duration` | `int` (nanoseconds) | `timedelta` with `GOB_DURATION` in the schema |
 | named primitive (e.g. `type Status string`) | underlying primitive | custom Python type via `SemanticType` |
 
 ## Limitations
 
-- **`interface{}` encoding requires type registration.** Decoding does not —
-  the stream is self-describing. Encoding an interface field needs
-  `encoder.register(go_name, schema)`, or a `@gobstruct` class, which registers
-  itself.
+- **`interface{}` encoding needs the Go type's name.** Decoding does not, since
+  the stream is self-describing. Encoding a value into an interface needs the
+  name Go knows its type by: wrap it in `GobInterface(go_name, wire_type,
+  value)`, or, for a struct, let it carry a `go_name`, or call
+  `encoder.register(go_name, schema)`. The Go reader must have registered
+  every composite type it receives this way except slices of basic types,
+  which Go registers itself. A struct decoded from an interface keeps its
+  registered name as `go_name` and re-encodes as it came; any other value
+  decoded from an interface is the plain value, without its Go name, so it
+  needs the name again to be re-encoded into an interface.
 - **No pointer types.** Go pointers are transparent in gob (`*Point` encodes
   identically to `Point`), so pygob does not model them.
+- **A collection that contains itself cannot be re-encoded.** Go's
+  `type S []S` decodes, but with no struct in the loop its schema refers to the
+  recursion by the type ID of the stream it came from, which another stream
+  cannot use, so encoding it raises `GobEncodeError`. Recursion through a struct
+  (`type Node struct { Next *Node }`, `type Tree struct { Kids []Tree }`)
+  round-trips.
 - **No channel, function, or unexported fields.** Go's `encoding/gob` rejects
   these itself; pygob follows suit.
-- **Array length is not preserved on decoded values.** Go `[3]int` decodes to a
-  3-element `list`; re-encoding with the right schema restores the annotation.
+- **A top-level array decodes to a plain `list`.** Go's `[3]int` decodes to a
+  3-element `list`, which encodes as a slice unless `array_length` is given.
+  An array inside a struct keeps its length in the decoded schema
+  (`ArrayOf`), and an array map key decodes to a `tuple`, so both re-encode as
+  arrays.
+- **Distinct Go map keys can collapse into one.** A Go `map[interface{}]T` can
+  hold keys that differ in Go but are equal in Python: `true`, `1` and `1.0`
+  (Python's `True == 1 == 1.0`, with equal hashes), or `int(1)`, `int64(1)` and
+  `uint(1)`, which all decode to the Python `int` 1. So do string keys that
+  are not valid UTF-8, when decoded with `string_errors="replace"`. Such entries
+  share one `dict` key, and the last one decoded wins. pygob does not raise on this, since
+  the data is valid; decode the map's keys yourself if the distinction matters.
 - **Map ordering is not stable.** Go map iteration order is random, so
   byte-level comparison of map-containing streams is meaningless. Compare
   decoded values.
 - **Arbitrary-precision integers.** Python's `int` is unbounded; gob is bounded
   to 64 bits. Values wider than 64 bits round-trip within pygob but will not be
   accepted by a standard Go decoder.
-- **`time.Duration` decodes as `int`.** Nothing on the wire marks it — see
-  [Custom & Named Types](custom-types).
+- **`time.Duration` decodes as `int`.** Nothing on the wire marks it; see
+  [Custom & Named Types](07-custom-types.md#timeduration).
 - **Schema evolution is safe.** Unknown fields arriving from Go are ignored;
   missing fields decode as zero. This is a gob protocol guarantee that pygob
   inherits rather than implements.
@@ -60,6 +79,7 @@ GobError (base)
 import pygob
 from pygob import GobError, GobDecodeError, GobEncodeError
 
+bad_bytes = b"\x03\x04\x00"   # a message cut short
 try:
     pygob.decode(bad_bytes)
 except GobDecodeError as e:

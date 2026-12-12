@@ -1,3 +1,17 @@
+type Blob struct {
+	Name string
+	Data []byte
+}
+var buf bytes.Buffer
+gob.NewEncoder(&buf).Encode(Blob{Name: "img", Data: []byte{0xde, 0xad, 0xbe, 0xef}})
+
+ins := gobspect.New()
+values, err := ins.Stream(&buf).Collect()
+if err != nil {
+	log.Fatal(err)
+}
+v := values[0]
+
 // Default rendering.
 fmt.Println(gobspect.Format(v))
 

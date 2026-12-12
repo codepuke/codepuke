@@ -1,4 +1,4 @@
-// Go: 42 — top-level scalars carry their type on the wire, so no schema.
+// Go: 42. Top-level scalars carry their type on the wire, so no schema.
 const bytes = encode(42n);
 const answer = decode<bigint>(bytes); // 42n
 

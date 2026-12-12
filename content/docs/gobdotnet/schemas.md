@@ -1,6 +1,3 @@
-
-# Schemas
-
 Gob is a self-describing format, so decoding a stream needs no advance knowledge of
 its types. Encoding does: gobdotnet has to know the Go type name and the field order
 to put on the wire. That description is a `GobSchema`, and there are two ways to get
@@ -25,7 +22,7 @@ public partial class Person
     [GobField(Order = 2)]
     public long Age { get; set; }
 
-    [GobField(Name = "home_city")]    // override the field name on the wire
+    [GobField(Order = 3, Name = "home_city")]  // override the field name on the wire
     public string HomeCity { get; set; } = "";
 
     [GobField(Ignore = true)]         // skip this property entirely
@@ -35,7 +32,7 @@ public partial class Person
 
 Field ordering on the wire **must** match the Go struct's source declaration order.
 Use `[GobField(Order = N)]` when your C# property order differs from Go's. If any
-property sets `Order`, all of them must — otherwise the generator reports `GOB002`.
+property sets `Order`, all of them must, or the generator reports `GOB002`.
 
 ## An explicit `GobSchema`
 
@@ -50,6 +47,26 @@ You can also derive a schema from a `[GobStruct]` type at run time:
 GobSchema schema = GobSchema.For<Point>();          // generator path, reflection fallback
 GobSchema schema = GobSchema.For(typeof(Point));
 ```
+
+## Recursive types
+
+A `[GobStruct]` class may hold a property of its own type, or lead back to itself
+through other classes. Go's `type Node struct { Val int; Next *Node }` becomes:
+
+```csharp
+byte[] list = Gob.Encode(new Node { Val = 1, Next = new Node { Val = 2 } });
+
+[GobStruct("Node")]
+public partial class Node
+{
+    public long Val { get; set; }
+    public Node? Next { get; set; }   // null is Go's nil pointer, and is omitted
+}
+```
+
+The schema refers to itself: the `Next` field's type is a struct whose schema is
+`Node`'s own. Both the source generator and the reflection fallback build it that
+way, and Go decodes the result into its own `Node`.
 
 ## `GobFieldType` descriptors
 
@@ -83,7 +100,7 @@ to share across threads without synchronization.
 
 ## Semantic types
 
-Go programs often use named primitives — `type Status string`, `type Count int64`.
+Go programs often use named primitives, such as `type Status string` and `type Count int64`.
 A semantic type converts your C# type to the underlying wire primitive on the way out:
 
 :::examples semantic-type

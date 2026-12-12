@@ -3,8 +3,8 @@ PointSchema = Schema("Point", X=GOB_INT, Y=GOB_INT)
 BoxSchema = Schema("Box", Value=GOB_INTERFACE)
 
 # An interface value travels with its concrete type name, which Go
-# qualifies by package — "main.Point", not "Point". Register that name;
-# it must match whatever the Go side passed to gob.Register.
+# qualifies by package: "main.Point", not "Point". Register that name;
+# it must match the name the Go side registered the type under.
 buf = io.BytesIO()
 enc = Encoder(buf)
 enc.register("main.Point", PointSchema)

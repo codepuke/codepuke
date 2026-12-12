@@ -1,6 +1,3 @@
-
-# Decoding
-
 `GobDecoder` is a stream-oriented, thread-safe decoder. It maintains a type registry
 across calls, so type definitions received in earlier messages are reused by later
 ones.
@@ -8,6 +5,8 @@ ones.
 ```csharp
 var dec = new GobDecoder(stream);
 var dec = new GobDecoder(stream, DefaultCodecs.All);
+var dec = new GobDecoder(stream) { StringErrors = GobStringErrors.Replace };
+var dec = new GobDecoder(stream) { ZeroValueBudget = 1024 };
 
 object? value = dec.Decode();               // GobObject, long, List<object?>, …
 Point point   = dec.Decode<Point>();        // casts; InvalidCastException on mismatch
@@ -22,22 +21,49 @@ dec.RegisterCodec("Time", TimeCodec.Instance);
 
 ## Structs become `GobObject`
 
-With no registered C# type, a Go struct decodes to a `GobObject` — a read-only
+With no registered C# type, a Go struct decodes to a `GobObject`, a read-only
 dictionary that also carries the Go type name and the schema needed to re-encode it.
 
 :::examples decode-struct
 
 Because a `GobObject` knows its own schema, you can feed it straight back to an
-encoder: `enc.Encode(gobObject)` reproduces an equivalent stream.
+encoder: `enc.Encode(gobObject)` reproduces an equivalent stream. That includes
+fields of marshaler types such as `time.Time`, whether they decoded to a codec's
+value or to a `GobEncoded`.
+
+## Decoding into your own classes
+
+`Register<T>` maps a Go struct name to a class, and every value of that struct type
+then decodes to a new `T`:
+
+```csharp
+var dec = new GobDecoder(stream);
+dec.Register<Point>("Point");
+Point p = dec.Decode<Point>();
+
+public class Point { public long X { get; set; } public int Y { get; set; } }
+```
+
+Fields are matched to properties by Go field name, honouring `[GobField(Name = ...)]`.
+A field the class has no property for is skipped, as Go skips fields its struct
+lacks. Each value is converted to its property's type: integers to any integer type
+they fit, `double` to `float`, `time.Duration` nanoseconds to `TimeSpan`, slices to
+arrays and lists, maps to dictionaries, and a nested struct to the property's class.
+A marshaled value that decoded as a `GobEncoded`, because Go sent it without a type
+name, goes through the one codec whose type is the property's (see
+[Codecs](05-codecs.md#values-go-sends-without-a-type-name)). A value that cannot be
+converted, such as a Go `string` for an `int` property, an integer too large for its
+property, or a `GobEncoded` for a `DateTimeOffset` property when no codec produces a
+`DateTimeOffset`, throws `GobDecodeException` naming the property and both types.
 
 ## End of stream
 
 `Decode()` throws `EndOfStreamException` when the stream is exhausted; `TryDecode`
 returns `false` instead. End of stream is never swallowed silently.
 
-Only a stream that ends exactly between values counts. A stream cut anywhere else —
-inside a message, inside a length prefix, or after a value's type definitions but
-before the value — is malformed, and `Decode()` throws `GobDecodeException`, as Go
+Only a stream that ends exactly between values counts. A stream cut anywhere else
+(inside a message, inside a length prefix, or after a value's type definitions but
+before the value) is malformed, and `Decode()` throws `GobDecodeException`, as Go
 reports `io.ErrUnexpectedEOF`. `TryDecode` throws too: `false` always means a clean
 end.
 
@@ -47,10 +73,14 @@ end.
 
 No registration is required on the decode side. The stream is self-describing: the
 concrete type definition is embedded inline and the decoder reconstructs the value
-automatically. Interface fields decode as `GobObject` with `GobType` set to the
-unqualified Go type name (`"Point"`); the qualified registration name
-(`"main.Point"`) travels on the wire but only the embedded type definition names
-the decoded object.
+automatically. A struct in an interface decodes as a `GobObject` with `GobType` set
+to the bare Go type name from its type definition (`"Point"`) and `GoName` set to the
+name Go registered it under, as it travels on the wire: `"main.Point"` for
+`gob.Register(Point{})`, `"*main.Point"` for `gob.Register(&Point{})`. The encoder
+sends a `GobObject` into an interface under its `GoName`, so a decoded value
+re-encodes to what Go sent (see [Encoding](03-encoding.md#interface-fields)). A
+struct that did not come out of an interface has a `GoName` of `null`. Like any
+string, the name follows `StringErrors`, and Go's 1,024-byte limit on it applies.
 
 Interfaces nest to any depth: an interface holding a struct holding another
 interface, or a slice or map of interfaces, decodes like any other value, as do
@@ -60,6 +90,49 @@ type, such as Go's `type Node struct { Val int; Next *Node }`, decodes to a
 `GobObject` whose schema refers to itself.
 
 :::examples interface-values
+
+## Maps
+
+A Go map decodes to a `Dictionary<object, object?>`, whatever its key and value
+types. Its keys follow .NET equality, which differs from Go's in a few places. Go
+keys that are distinct in Go but equal in .NET collapse into one entry, holding the
+value read last:
+
+- In a `map[any]V`, integers of different Go types with the same value, such as
+  `int(1)` and `int64(1)`, both decode to the `long` 1. Unsigned integers all decode
+  to `ulong`, and floats to `double`, in the same way.
+- Go keeps every NaN key of a `map[float64]V` as its own entry, since NaN never
+  equals itself. .NET's `double.Equals` treats all NaNs as equal, so they become one
+  entry.
+
+Struct and array keys decode to `GobObject` and `object?[]`, which compare by
+reference. No entries collapse, but finding one by value means iterating over the
+dictionary.
+
+A `Dictionary` cannot hold a `null` key, so a nil interface key, as in Go's
+`map[any]int{nil: 1, "a": 2}`, decodes to the key `GobNil.Value`, a singleton that
+prints as `nil`. The encoder writes `GobNil.Value` back as a nil interface:
+
+```csharp
+var map = (Dictionary<object, object?>)Gob.Decode(bytes)!;
+long one = (long)map[GobNil.Value]!;
+```
+
+## Strings
+
+A Go `string` may hold any bytes, but a .NET `string` holds text. By default a string
+that is not valid UTF-8 throws `GobDecodeException`, and the message names the setting
+that changes it. Set `StringErrors` to `GobStringErrors.Replace` to decode such strings
+with U+FFFD in place of each invalid sequence instead:
+
+```csharp
+var dec = new GobDecoder(stream) { StringErrors = GobStringErrors.Replace };
+var value = Gob.Decode(bytes, stringErrors: GobStringErrors.Replace);
+```
+
+Replacing is lossy. Distinct Go strings can decode to the same .NET string, so
+Go's `map[string]int{"\xff": 1, "\xfe": 2}` decodes to one entry, `"\uFFFD"`, holding
+whichever value came last.
 
 ## Errors
 
@@ -81,12 +154,86 @@ catch (InvalidCastException) { /* decoded value is not a Point */ }
 ```
 
 A stream decodes to `GobDecodeException`, never another exception type, however it is
-damaged: a count or length larger than the message, a type ID outside the `int` range
-or never defined, a type defined twice, a field number past the end of the struct, a
-message length over 1 GiB, or a value nested more than 10,000 levels deep (fewer if
-the thread's stack runs short first — a `StackOverflowException` would kill the
-process). Counts never drive an allocation on their own, so a forged length costs no
-more memory than the message that carries it.
+damaged: a string that is not valid UTF-8 (unless `StringErrors` is `Replace`), a
+count or length larger than the message, a type ID outside the `int` range or never
+defined, a type defined twice, a field number past the end of the struct, or any of
+the limits below. Counts never drive an allocation on their own, so a forged length
+costs no more memory than the message that carries it.
+
+## Limits
+
+| Limit | gobdotnet | Option |
+|---|---|---|
+| Message size | A body of 1 GiB or more is refused. Go's own cap is 8 GiB on 64-bit platforms (1 GiB on 32-bit). | none |
+| Nesting depth | 10,000 levels, and the thread's stack, about 1 KiB per level, which binds first on a small stack | none |
+| Zero-value budget | 1 Mi (1,048,576) struct field slots, plus 64 per byte of message body | `ZeroValueBudget` |
+| Interface type name | 1,024 bytes, as in Go | none |
+| Type IDs | Go's `int32` range; a stream defines its own types from 64 up, as Go does | none |
+| Counts and lengths | Checked against the bytes present, never allocated ahead | none |
+| Strings | Valid UTF-8 | `StringErrors` (see [Strings](#strings)) |
+
+`GobDecoder` takes every option as an init property, and `Gob.Decode` as a parameter.
+Every limit throws `GobDecodeException`. The [wire format notes](07-wire-format.md)
+compare the nesting limits of the three ports.
+
+### The zero-value budget
+
+A struct value holds a value for every field its type declares, sent or not, as in
+Go, and those zeros cost work and memory that the stream does not pay for in bytes:
+Go omits zero fields, so a stream could define a struct of 50,000 fields once and
+then send thousands of two-byte values that set none of them. So each `GobDecoder`
+keeps a zero-value budget of struct field slots. It starts at 1 Mi (1,048,576), every
+message read adds 64 slots per byte of its body (the length prefix does not count),
+and every struct value decoded spends its declared field count. A stream that
+overdraws it throws `GobDecodeException`, whose message names `ZeroValueBudget`.
+
+The rule, then: the struct values in a stream may declare, between them, 1 Mi fields
+plus 64 for every byte of the stream. A struct value that takes at least one byte per
+64 declared fields pays for itself; only values that are almost entirely zero draw on
+the 1 Mi. For example, Go's `make([]Wide300, n)`, a slice of all-zero values of a
+300-field struct, costs one byte per element: with `n` = 5,156 (a 7.6 KB stream) it
+decodes, and with 5,157 it is refused. pygob and gobts draw the line at the same
+element. A `Wide300` with two small fields set takes at least five bytes, which earn
+320 slots, so a slice of those decodes at any length.
+
+`ZeroValueBudget` sets the slots earned per byte. Raise it for data you trust to be
+sparse, set it to `0` to allow only the 1 Mi, or set it to `long.MaxValue` to turn
+the check off:
+
+```csharp
+var dec = new GobDecoder(stream) { ZeroValueBudget = 1024 };
+object? value = Gob.Decode(bytes, zeroValueBudget: long.MaxValue);
+```
+
+A negative value throws `ArgumentOutOfRangeException`. Each slot is an 8-byte
+reference, so at the default rate a stream can make the decoder hold about 512 bytes
+for each byte it sends: linear in the input, but large.
+
+### Deeply nested values
+
+The decoder recurses once per level of nesting, taking about 1 KiB of stack per level,
+and a stack overflow cannot be caught in .NET: it ends the process. So before each
+level the decoder checks the stack, and when the thread's stack runs out it throws
+`GobDecodeException` saying so. A thread's default stack is 1 MiB on Windows, room for
+about 1,000 levels, and on Linux usually 8 MiB (it follows `ulimit -s`), room for about
+8,500. To decode values nested up to the 10,000-level limit, decode on a thread
+created with a larger stack:
+
+```csharp
+object? value = null;
+ExceptionDispatchInfo? error = null;
+var thread = new Thread(() =>
+{
+    try { value = Gob.Decode(bytes); }
+    catch (Exception ex) { error = ExceptionDispatchInfo.Capture(ex); }
+}, maxStackSize: 16 * 1024 * 1024);
+thread.Start();
+thread.Join();
+error?.Throw();   // rethrows a decode error on the calling thread
+```
+
+An exception that escapes a `Thread` ends the process, so catch it inside and rethrow
+it after `Join`. The encoder checks its stack the same way, and the same fix applies.
 
 Exception hierarchy:
 
@@ -100,7 +247,7 @@ GobException : Exception
 
 ## Thread safety
 
-`GobDecoder` serializes concurrent calls through an internal lock — `Decode`,
+`GobDecoder` serializes concurrent calls through an internal lock: `Decode`,
 `TryDecode`, `Register`, and `RegisterCodec` all share it per instance.
 
 ```csharp

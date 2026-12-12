@@ -1,15 +1,12 @@
-
-# Encoding Values
-
 ## Scalars
 
-Scalars encode from native Python types. `UInt` is the only wrapper type pygob
-defines, and it exists for one reason: Python's `int` cannot say whether a value
-is meant to be a Go `int` or a Go `uint`.
+Scalars encode from native Python types. The one scalar that needs a wrapper is
+an unsigned integer: Python's `int` cannot say whether a value is meant to be a
+Go `int` or a Go `uint`, so `UInt` marks the unsigned ones.
 
 :::examples encode-scalars
 
-`UInt` subclasses `int`, so it behaves like an `int` everywhere else — arithmetic,
+`UInt` subclasses `int`, so it behaves like an `int` everywhere else: arithmetic,
 comparison, and use as a dict key all work unchanged.
 
 ## Three ways to describe a struct
@@ -64,15 +61,20 @@ class Point:
 class Person:
     Name: str
     Age: int
-    Location: Point    # nested struct — schema auto-derived
+    Location: Point    # nested struct: its schema is derived too
 ```
 
-`@gobstruct` classes are also auto-registered for [interface encoding](interfaces).
+To put an `@gobstruct` instance in an interface field, register the name the Go
+side registered its type under; see [Interface Values](06-interfaces.md#gobstruct-classes-in-interfaces).
 
 ### 3. Re-encoding a decoded `GobStruct`
 
 A `GobStruct` carries its schema internally, so a value decoded from a Go-produced
-stream can be re-encoded with no additional setup:
+stream can be re-encoded with no additional setup. That includes its interface
+fields when they hold structs, which keep their Go names; an interface field
+holding any other value comes back as the plain value, and needs a
+[`GobInterface`](06-interfaces.md#any-other-value-gobinterface) to be
+re-encoded.
 
 ```python
 from pygob import Decoder, Encoder
@@ -85,11 +87,40 @@ buf = io.BytesIO()
 Encoder(buf).encode(decoded)        # no schema argument needed
 ```
 
+## Recursive types
+
+A type that refers to itself, such as a linked list or a tree, needs a schema
+that contains itself. Build the schema first, then add the field that points
+back to it:
+
+```python
+from pygob import GobStruct, Schema, SliceOf, GOB_INT, GOB_STRING, encode, decode
+
+# Go: type Node struct { V int; Next *Node }
+NodeSchema = Schema("Node", V=GOB_INT)
+NodeSchema.fields["Next"] = NodeSchema
+
+# Go: type Tree struct { Name string; Kids []Tree }
+TreeSchema = Schema("Tree", Name=GOB_STRING)
+TreeSchema.fields["Kids"] = SliceOf(TreeSchema)
+
+tail = GobStruct("Node", NodeSchema, V=2, Next=None)
+data = encode(GobStruct("Node", NodeSchema, V=1, Next=tail))
+print(decode(data).Next.V)   # 2
+```
+
+Two types that refer to each other work the same way: create both schemas, then
+fill in the fields that close the loop. Go pointers are transparent on the wire,
+so `Next *Node` is described by `NodeSchema` itself, and a `None` field is a nil
+pointer. As in Go, the encoder gives a struct type its ID before its fields'
+types, so the definition can name its own ID. A linked list or tree decoded from
+Go carries such a schema already, and re-encodes as it is.
+
 ## Zero-valued fields are omitted
 
 Gob transmits struct fields as delta-encoded (field number, value) pairs, and
 skips any field holding its type's zero value. This is a wire-format property,
-not a pygob optimisation — the decoder fills the field back in.
+not a pygob optimisation; the decoder fills the field back in.
 
 :::examples zero-fields-omitted
 

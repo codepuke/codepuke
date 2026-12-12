@@ -14,5 +14,5 @@ enc.encode_gob_encoded(21.5, "Celsius")
 
 buf.seek(0)
 dec = Decoder(buf)
-dec.register_codec("Celsius", decode_celsius)
+dec.register_codec("Celsius", decode_celsius, marshaler_type="binary")
 temperature = dec.decode()   # 21.5

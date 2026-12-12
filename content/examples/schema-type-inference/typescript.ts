@@ -3,7 +3,7 @@ const PersonSchema = new Schema('Person', {
   Age: GOB_INT,
 });
 
-// InferSchema is type-level only — it emits no runtime code.
+// InferSchema is type-level only: it emits no runtime code.
 //   { Name: string; Age: bigint }
 type Person = InferSchema<typeof PersonSchema>;
 

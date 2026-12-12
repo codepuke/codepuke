@@ -1,5 +1,5 @@
-# Go's time.Time implements GobEncoder (not BinaryMarshaler) and arrives
-# on the wire under the unqualified type name "Time".
+# Go's time.Time implements GobEncoder, which gob prefers to its
+# BinaryMarshaler, and arrives under the unqualified type name "Time".
 buf = io.BytesIO()
 enc = Encoder(buf, codecs=DEFAULT_CODECS)
 enc.encode_gob_encoded(datetime(2009, 11, 10, 23, 0, tzinfo=timezone.utc), "Time")

@@ -1,18 +1,17 @@
-
-# Wire format notes
-
 gobdotnet reproduces Go's `encoding/gob` behaviour, quirks included. Where the Go
-source does something surprising, the library does the same thing — that fidelity is
+source does something surprising, the library does the same thing; that fidelity is
 the whole point. These are the details that most often surprise people.
 
 ## Compatibility
 
-- **User type ids start at 65.** Go's constant is `firstUserId = 65`, and gobdotnet
-  matches it. But Go's in-process type registry accumulates ids across encode calls,
-  so a fresh C# encoder and a long-lived Go encoder assign *different* ids to the same
-  struct even though the decoded values are identical. Validate struct output by
-  decoding and comparing values structurally, not byte-for-byte. Byte-level comparison
-  is only reliable for scalars, which carry no user type ids.
+- **User type ids start at 65.** Go's constant is `firstUserId = 64`, and the first
+  type Go defines gets id 64. gobdotnet starts one higher, which Go's decoder accepts:
+  any unused id from 64 up is valid. Go's in-process type registry also accumulates
+  ids across encode calls, so a fresh C# encoder and a long-lived Go encoder assign
+  *different* ids to the same struct even though the decoded values are identical.
+  Validate struct output by decoding and comparing values structurally, not
+  byte-for-byte. Byte-level comparison is only reliable for scalars, which carry no
+  user type ids.
 - **Map iteration order is non-deterministic in Go.** Never byte-compare gob output
   that contains a map.
 - **Field order must match Go's source declaration order.** Use
@@ -21,10 +20,12 @@ the whole point. These are the details that most often surprise people.
   with its zero value before running the delta loop.
 - **The first field delta is 1, not 0.** Field indices start at -1, and a delta of 0
   is the struct terminator.
-- **Nested struct fields are unwrapped** — no type definition, no byte-count prefix,
+- **Nested struct fields are unwrapped:** no type definition, no byte-count prefix,
   just raw delta-encoded bytes.
-- **Collection wire types carry an empty `CommonType.Name`,** so the `Id` field arrives
-  with delta=2, skipping the absent name.
+- **gobdotnet writes collection wire types with an empty `CommonType.Name`,** so the
+  `Id` field goes with delta=2, skipping the absent name. Go accepts that. Go itself
+  names them by their Go syntax (`"map[string]int"`, `"[]int"`, `"[2]int"`), and the
+  decoder reads and ignores the name.
 - **Top-level non-struct values use a singleton wrapper:** the payload is
   `0x00` followed by the encoded value.
 - **Float bytes are reversed.** Go encodes floats as byte-reversed IEEE 754, then as an
@@ -38,7 +39,7 @@ the whole point. These are the details that most often surprise people.
   interfaces and slices and maps of interfaces from gobdotnet.
 - **Marshaler type names are unqualified** on the wire (`"Time"`, `"UUID"`) because Go
   derives them from `reflect.Type.Name()`. Interface concrete-type registration is the
-  opposite — it uses the qualified name (`"main.Point"`).
+  opposite: it uses the qualified name (`"main.Point"`).
 
 ## Limitations
 
@@ -48,28 +49,51 @@ the whole point. These are the details that most often surprise people.
   nest at most 10,000 levels deep, fewer on a thread with a small stack. Beyond
   either, decoding throws `GobDecodeException`; encoding too deep a value throws
   `GobEncodeException`.
+- **Nesting depth differs between the ports.** Each port caps how deeply a value may
+  nest, and each is bounded in practice by its runtime's stack:
+
+  | Port | Depth limit | Configurable | Bounded in practice by |
+  |---|---|---|---|
+  | gobts | 1,000 | yes, an option | the JavaScript engine's stack |
+  | pygob | 10,000 | yes, an option | Python's recursion limit: about 400 to 500 levels at the default |
+  | gobdotnet | 10,000 | no, a constant | the thread's stack: about 1 KiB per level |
+
+  Past the stack, gobdotnet throws `GobDecodeException`; decode on a thread with a
+  16 MiB stack to reach its limit. See [Decoding](04-decoding.md#deeply-nested-values).
+- **The zero-value budget.** Go omits zero fields, so a struct value with thousands
+  of fields can take one byte, and each field still decodes to its zero value. A
+  decoder fills in at most 1,048,576 struct fields plus 64 per byte of message body,
+  over its whole life; past that it throws `GobDecodeException`. Values that set even
+  a few fields pay their way, but all-zero values of a wide struct do not: Go's
+  `make([]Wide300, 5156)` of a 300-field struct decodes and 5,157 elements do not.
+  `ZeroValueBudget` changes the rate, or turns the check off. See
+  [Limits](04-decoding.md#limits).
+- **Map keys use .NET equality.** Go keys that are distinct in Go but equal in .NET,
+  such as `int(1)` and `int64(1)` in a `map[any]V`, or several NaN keys, decode to one
+  entry. See [Decoding](04-decoding.md#maps).
 - **No pointer types.** Go pointers are transparent in gob; gobdotnet does not model
   them.
-- **No `BigInteger`.** Throws `GobEncodeException` at schema derivation — fail loud,
+- **No `BigInteger`.** Throws `GobEncodeException` at schema derivation: fail loud,
   never silently truncate.
-- **Array length is not preserved on decode.** Go `[3]int` decodes to `object?[3]`
-  and the fixed-length annotation is lost. Re-encoding with `GobFieldType.ArrayOf`
-  restores wire fidelity.
+- **Arrays need a schema to encode.** Go `[3]int` decodes to an `object?[]` of
+  length 3 (a slice decodes to `List<object?>`), but the element type is not kept,
+  and a C# array property derives as a slice. To send a Go array, describe the field
+  as `GobFieldType.ArrayOf(GobFieldType.Int, length: 3)`.
 - **`time.Duration` precision.** `TimeSpan` has 100 ns tick precision; sub-tick
   nanoseconds are truncated on decode.
-- **`time.Time` offset narrowing.** Sub-minute offsets are truncated on encode.
+- **`time.Time` values `DateTimeOffset` cannot hold** (years outside 1 to 9999,
+  offsets beyond ±14 hours or not in whole minutes) decode as `GobEncoded`, which
+  re-encodes unchanged. See [Codecs](05-codecs.md#built-in-codecs).
 - **Zone name loss.** Go's IANA zone name does not survive a round-trip through
   `DateTimeOffset`.
 - **Semantic types are encoder-side only.** The decoder returns the underlying wire
-  primitive; converting back is the caller's job. See [Schemas](schemas).
-- **Custom codecs are decode-side, and must be registered post-construction.** See
-  [Codecs](codecs).
+  primitive; converting back is the caller's job. See [Schemas](02-schemas.md#semantic-types).
 
 ## Performance
 
 Measured on an Apple M3 Max, .NET 10.0.5, BenchmarkDotNet short job, against
 Newtonsoft.Json for equivalent payloads. The target is *within 2× of
-Newtonsoft.Json* — gobdotnet does not try to compete with MessagePack-CSharp.
+Newtonsoft.Json*; gobdotnet does not try to compete with MessagePack-CSharp.
 
 | Scenario | Gob | JSON | Ratio |
 |---|---|---|---|
@@ -89,5 +113,5 @@ Newtonsoft.Json* — gobdotnet does not try to compete with MessagePack-CSharp.
 
 Scalars and mixed payloads sit inside the target. Small-struct encode is 3–4× slower
 than JSON (dictionary lookup overhead in the benchmark setup). Collections are
-consistently *faster* than JSON — the binary format is more compact and skips text
+consistently *faster* than JSON: the binary format is more compact and skips text
 parsing entirely.

@@ -1,5 +1,5 @@
 // Go: map[string]int{"one": 1, "two": 2}
-// Maps are Map instances, not plain objects — gob keys are not always strings.
+// Maps are Map instances, not plain objects: gob keys are not always strings.
 const source = new Map<string, bigint>([
   ['one', 1n],
   ['two', 2n],

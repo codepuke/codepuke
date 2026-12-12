@@ -1,6 +1,6 @@
 const dec = new GobDecoder(stream);
 
-// tryDecode() never throws at end of stream — it reports it.
+// tryDecode() never throws at end of stream: it reports it.
 const seen: unknown[] = [];
 while (dec.hasMore()) {
   const result = dec.tryDecode();

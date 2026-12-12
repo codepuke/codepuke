@@ -1,0 +1,16 @@
+// decodeSession accepts only the 24-byte blobs a session encodes to, so
+// anything else falls through to the next decoder.
+decodeSession := func(info gobspect.OpaqueInfo, raw []byte) (any, error) {
+	if len(raw) != 24 || !bytes.HasPrefix(raw, []byte("sess")) {
+		return nil, fmt.Errorf("not a session: %d bytes", len(raw))
+	}
+	created := time.Unix(int64(binary.BigEndian.Uint64(raw[4:12])), 0).UTC()
+	return fmt.Sprintf("session %x created %s", raw[12:], created.Format(time.RFC3339)), nil
+}
+
+ins := gobspect.New(
+	// By name: the gob.Register name of an interface value, or a bare wire name.
+	gobspect.WithDecoder("myapp/auth.Session", decodeSession),
+	// For blobs gob sends unnamed, such as pointers.
+	gobspect.WithUnnamedDecoder(decodeSession),
+)

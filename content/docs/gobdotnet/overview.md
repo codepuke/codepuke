@@ -1,15 +1,29 @@
-
-# gobdotnet
-
 A pure C# encoder and decoder for Go's [`encoding/gob`](https://pkg.go.dev/encoding/gob)
-binary serialization format. Sister library to pygob (Python) and gobts (TypeScript).
+binary serialization format.
 
-Any byte stream produced by Go's encoder decodes correctly in C#. Any byte stream
-produced by gobdotnet decodes correctly in Go. Wire fidelity is the top priority:
-where Go's implementation has a quirk, gobdotnet reproduces it rather than "fixing" it.
+gobdotnet is a port of `encoding/gob` that interoperates with Go both ways: a stream
+Go's encoder writes decodes in C#, and a stream gobdotnet writes decodes in Go, within
+the limits stated in [Decoding](04-decoding.md#limits) and
+[Wire format notes](07-wire-format.md#limitations). Its tests check both directions
+against Go itself. Wire fidelity is the top priority: where Go's implementation has a
+quirk, gobdotnet reproduces it rather than "fixing" it.
 
-**Targets:** .NET 10, no external runtime dependencies, NativeAOT-compatible via the
-source generator.
+To look inside a gob stream without writing any code or knowing its types, use
+[gobspect](https://github.com/codepuke/gobspect/blob/main/docs/00-overview.md), a Go
+library that decodes any stream into a structured tree, and its command line tool,
+[gq](https://github.com/codepuke/gobspect/blob/main/cmd/gq/docs/00-overview.md), which
+queries streams the way jq queries JSON. gobspect's
+[wire format reference](https://github.com/codepuke/gobspect/blob/main/docs/03-wire-format.md)
+describes the bytes this library reads and writes.
+
+gobdotnet has two sister ports:
+
+- [pygob](https://github.com/codepuke/pygob) for Python.
+- [gobts](https://github.com/codepuke/gobts) for TypeScript and JavaScript.
+
+**Targets:** .NET 10, no external runtime dependencies. Encoding and decoding
+`GobObject` values with explicit schemas does not read properties by reflection;
+`[GobStruct]` classes are read and filled by reflection (see [Source generator](06-source-generator.md#what-still-uses-reflection)).
 
 ## At a glance
 
@@ -29,16 +43,17 @@ It behaves like a read-only dictionary with string keys, and carries the Go type
 
 **`GobSchema`** describes a struct type: its Go name and an ordered list of
 `(string Name, GobFieldType Type)` field descriptors. Derive one automatically from a
-`[GobStruct]` class, or build it by hand — see [Schemas](schemas).
+`[GobStruct]` class, or build it by hand; see [Schemas](02-schemas.md).
 
 **`GobFieldType`** is the type descriptor for a single field: `GobFieldType.Int`,
 `GobFieldType.String`, `GobFieldType.SliceOf(...)`, and so on. These correspond
 directly to Go's wire type ids.
 
 **`GobEncoded`** wraps the raw bytes of a Go type implementing `GobEncoder`,
-`BinaryMarshaler`, or `TextMarshaler` when no C# codec is registered for it. Inspect
-`.TypeName` and `.Data`, or register a codec to get a typed value instead — see
-[Codecs](codecs).
+`BinaryMarshaler`, or `TextMarshaler` when no C# codec is registered for it, or when
+the codec cannot represent the value. Inspect `.TypeName`, `.Kind` and `.Data`, or
+register a codec to get a typed value instead; see [Codecs](05-codecs.md). Either way it
+re-encodes to what Go sent.
 
 ## Type mapping
 
@@ -55,7 +70,7 @@ directly to Go's wire type ids.
 | `string` | `string` | |
 | `[]byte` | `byte[]` | |
 | `[]T` | `List<T>` or `T[]` | Decodes as `List<object?>`; any `IEnumerable<T>` encodes |
-| `[N]T` | fixed-length array via `GobFieldType.ArrayOf` | Length is not preserved on decode |
+| `[N]T` | `object?[]` of length N; encode via `GobFieldType.ArrayOf` | A C# array property derives as a slice |
 | `map[K]V` | `Dictionary<K, V>` | Decodes as `Dictionary<object, object?>` |
 | `struct` | `[GobStruct]` POCO or `GobObject` | POCO requires registration |
 | `interface{}` | `object?` | Concrete value embedded; structs become `GobObject` |
@@ -66,9 +81,9 @@ directly to Go's wire type ids.
 
 ## Where to go next
 
-- [Installation](installation) — add the library to your solution.
-- [Schemas](schemas) — describe your Go types to gobdotnet.
-- [Encoding](encoding) and [Decoding](decoding) — the two halves of the API.
-- [Codecs](codecs) — `time.Time`, `uuid.UUID`, and your own marshaler types.
-- [Source generator](source-generator) — compile-time schemas and AOT support.
-- [Wire format notes](wire-format) — compatibility details and limitations.
+- [Installation](01-installation.md): add the library to your solution.
+- [Schemas](02-schemas.md): describe your Go types to gobdotnet.
+- [Encoding](03-encoding.md) and [Decoding](04-decoding.md): the two halves of the API.
+- [Codecs](05-codecs.md): `time.Time`, `uuid.UUID`, and your own marshaler types.
+- [Source generator](06-source-generator.md): compile-time schemas and validation.
+- [Wire format notes](07-wire-format.md): compatibility details and limitations.
