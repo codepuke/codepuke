@@ -497,16 +497,22 @@ top border, copying the visible section's code (4g). The host is
 
 Tab styling: `--fs-micro` uppercase mono chips, hairline border, muted;
 active tab gets accent fill with `--color-on-accent` text and 700 weight.
-Focus: a 2px ink outline inset 4px, visible on both the muted and the
-filled tab. Inside code-tabs, scroll-box has no margin (the box's own
+Focus: a 2px ink outline inset 4px on a muted tab; on the selected tab's
+accent fill the ring is `--color-on-accent` (5.22:1 light, 14.48:1 dark;
+ink would be 1.01:1 in dark mode). Once upgraded, the visible section
+draws no top border: the tab row's hairline is the one separator. Inside code-tabs, scroll-box has no margin (the box's own
 border is the spacing).
 
 **Below 480px** the tab row is
 `display: grid; grid-template-columns: repeat(2, minmax(0, 1fr))`, buttons
 full-width and centered, `--sp-3 --sp-4` padding. Four languages form a two by
 two grid, under a `--sp-3` top padding band that keeps the full-width grid
-clear of the copy chip (4g). This is a plain media query on `.ct-tabs`; the
-element does no measuring.
+clear of the copy chip (4g). The scrolls chip of an overflowing section
+would sit on the grid's bottom row, so below 480px it moves into that band
+too, to the copy chip's left, drawn by code-tabs itself
+(`code-tabs:has(> section:not([hidden]) > scroll-box[data-overflow])::before`)
+while the section's own chip is hidden. This is a plain media query on
+`.ct-tabs`; the element does no measuring.
 
 ### 4b. Hexdump strip
 
@@ -881,7 +887,8 @@ phone boards were drawn at, not a breakpoint.
   `--fs-code`, `--fs-prose`, `--page-pad` (section 1).
 - Hexdump swaps to the 8-byte variant (4b).
 - `code-tabs` tab row becomes the two by two grid, with a `--sp-3` top band
-  for the copy chip (4a, 4g).
+  for the copy chip and, when the visible section overflows, the scrolls
+  chip (4a, 4g).
 - Record rows stack (3.5); archive rows drop tags under the title (3.6).
 - Card grid: one column.
 

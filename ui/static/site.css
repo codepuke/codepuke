@@ -595,6 +595,8 @@ code-tabs {
   border: var(--bw-hairline) solid var(--color-border);
 }
 code-tabs section + section { border-top: var(--bw-hairline) solid var(--color-border); }
+/* upgraded, one section shows and the tab row's hairline separates it */
+code-tabs[data-active] > section { border-top: none; }
 code-tabs .ct-label {
   font-size: var(--fs-micro);
   font-weight: 700;
@@ -633,6 +635,9 @@ code-tabs[data-active] .ct-label { display: none; }
   outline: 2px solid var(--color-ink);
   outline-offset: -4px;
 }
+/* On the accent fill the ink ring vanishes in dark mode (1.01:1);
+   on-accent is 5.22:1 light and 14.48:1 dark. */
+.ct-tabs button[aria-selected="true"]:focus-visible { outline-color: var(--color-on-accent); }
 
 /* 4b. hexdump */
 .hexdump pre {
@@ -1157,6 +1162,23 @@ scroll-box[data-overflow]:has(> .copy-code)::before {
     width: 100%;
     text-align: center;
     padding: var(--sp-3) var(--sp-4);
+  }
+  /* The two by two grid fills the row the scrolls chip would sit on, so
+     inside code-tabs the chip moves up into the copy chip's band, to its
+     left, as on a plain block (4c). */
+  code-tabs scroll-box[data-overflow]::before { content: none; }
+  code-tabs:has(> section:not([hidden]) > scroll-box[data-overflow])::before {
+    content: "\2194 scrolls";
+    position: absolute;
+    top: -9px;
+    right: calc(10px + var(--copy-w) + var(--sp-2));
+    z-index: 1;
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font: 700 var(--fs-micro) var(--font-mono);
+    letter-spacing: var(--track-label);
+    text-transform: uppercase;
+    padding: 2px 7px;
   }
 
   .record-row { display: block; }
