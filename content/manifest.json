@@ -4,7 +4,7 @@
       "name": "gobspect",
       "repo": "codepuke/gobspect",
       "ref": "main",
-      "commit": "bb79ef810a91c38f984f12f72648f6b6c3e6ce74",
+      "commit": "501735680b431bbec97d74f2f61402dde7313932",
       "lang": "go",
       "topics": [
         "decode-struct",
@@ -34,7 +34,7 @@
       "projects": [
         {
           "slug": "gobspect",
-          "version": "v0.5.0",
+          "version": "v0.5.1",
           "docs": [
             {
               "slug": "overview",
@@ -76,7 +76,7 @@
         },
         {
           "slug": "gq",
-          "version": "v0.5.0",
+          "version": "v0.5.1",
           "docs": [
             {
               "slug": "overview",
@@ -128,13 +128,13 @@
       "name": "gobspect-mcp",
       "repo": "codepuke/gobspect-mcp",
       "ref": "main",
-      "commit": "6acf0d63c5696e78cfb5621ca10a9c3ba86660ff",
+      "commit": "f745440d6254c920d2630088e5442e40c258226b",
       "lang": "go",
       "topics": [],
       "projects": [
         {
           "slug": "gobspect-mcp",
-          "version": "v0.5.0",
+          "version": "v0.5.1",
           "docs": [
             {
               "slug": "overview",
@@ -168,7 +168,7 @@
       "name": "gobts",
       "repo": "codepuke/gobts",
       "ref": "main",
-      "commit": "93412fc84e228ac8fca51ed3bf80882c28687fb5",
+      "commit": "78cbedffe80ccfb967e6258067bf02a7cd3e2aab",
       "lang": "typescript",
       "topics": [
         "custom-marshaler",
@@ -250,7 +250,7 @@
       "name": "pygob",
       "repo": "codepuke/pygob",
       "ref": "main",
-      "commit": "5e1f870a04b7f690a1d6889e513993cb04c317d1",
+      "commit": "54db3136cc450552dc8d8543c5d88dfcfc6bea21",
       "lang": "python",
       "topics": [
         "custom-marshaler",
@@ -358,7 +358,7 @@
       "name": "gobdotnet",
       "repo": "codepuke/gobdotnet",
       "ref": "main",
-      "commit": "284e4fdc22a1f323f6a689f50bfae796a8cefcbd",
+      "commit": "bf21d2c8b32131b40e56e88c6bd6845d08cd774d",
       "lang": "csharp",
       "topics": [
         "custom-marshaler",
@@ -381,7 +381,7 @@
       "projects": [
         {
           "slug": "gobdotnet",
-          "version": "v0.2.1",
+          "version": "v0.2.2",
           "docs": [
             {
               "slug": "overview",

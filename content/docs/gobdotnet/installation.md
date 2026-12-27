@@ -4,14 +4,14 @@ As a git submodule:
 
 ```sh
 git submodule add https://github.com/codepuke/gobdotnet.git external/gobdotnet
-git -C external/gobdotnet checkout v0.2.1
+git -C external/gobdotnet checkout v0.2.2
 git add .gitmodules external/gobdotnet   # record the tag's commit, not main's
 ```
 
 or as a plain clone:
 
 ```sh
-git clone --branch v0.2.1 --depth 1 https://github.com/codepuke/gobdotnet.git external/gobdotnet
+git clone --branch v0.2.2 --depth 1 https://github.com/codepuke/gobdotnet.git external/gobdotnet
 ```
 
 Keep the checkout outside your project's folder, since the SDK compiles every `.cs`
@@ -41,7 +41,10 @@ The library itself takes **no external runtime dependencies**: the BCL only.
 
 ## Requirements
 
-- .NET 10 or later.
+- .NET 10 or later. Any .NET 10 SDK runs the source generator, from 10.0.100 on:
+  it is built against Roslyn 5.0, the compiler of the first .NET 10 SDK band. (A
+  compiler older than the Roslyn a generator was built against reports CS9057 and
+  does not run it.)
 - Go on `PATH` only if you want to run the cross-validation test suite; it is not
   needed to use the library.
 
