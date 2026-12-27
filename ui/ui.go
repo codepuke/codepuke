@@ -53,6 +53,12 @@ func Asset(name string) string {
 	return "/static/" + name
 }
 
+// AssetVersion returns the content hash Asset puts in a static file's URL,
+// or "" for a file that does not exist.
+func AssetVersion(name string) string {
+	return assetVersions[name]
+}
+
 // SiteDescription describes pages that have no description of their own.
 const SiteDescription = "dated records on the gob wire format, and docs for gobspect, gq, gobspect-mcp and the gob ports"
 

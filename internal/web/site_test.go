@@ -425,6 +425,36 @@ func TestStatic(t *testing.T) {
 	assert.Equal(t, http.StatusOK, code, "versioned asset URLs resolve")
 }
 
+// A ?v= naming the file's current hash can be cached for good; any other
+// v (an old pod serving a new page's URL during a rollout, or a stale
+// link) must not be cached under that URL at all.
+func TestStaticCaching(t *testing.T) {
+	t.Parallel()
+
+	current := ui.Asset("site.css")
+	require.Contains(t, current, "?v=")
+	tests := []struct {
+		name, path, want string
+	}{
+		{"valid current hash", current, "public, max-age=31536000, immutable"},
+		{"valid current hash, another file", ui.Asset("favicon.svg"), "public, max-age=31536000, immutable"},
+		{"valid no version", "/static/site.css", "public, max-age=300"},
+		{"invalid other hash", "/static/site.css?v=000000000000", "no-store"},
+		{"invalid another file's hash", "/static/site.js" + current[strings.Index(current, "?"):], "no-store"},
+		{"invalid empty version", "/static/site.css?v=", "no-store"},
+		{"invalid repeated version", current + "&v=000000000000", "no-store"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			site.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+			assert.Equal(t, http.StatusOK, rec.Code, "every version still serves the file")
+			assert.Equal(t, tt.want, rec.Header().Get("Cache-Control"))
+		})
+	}
+}
+
 func TestRSS(t *testing.T) {
 	t.Parallel()
 

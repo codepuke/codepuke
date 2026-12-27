@@ -14,6 +14,7 @@ import (
 	"github.com/codepuke/codepuke/internal/auth"
 	"github.com/codepuke/codepuke/internal/content"
 	"github.com/codepuke/codepuke/internal/store"
+	"github.com/codepuke/codepuke/ui"
 )
 
 // Deps is everything the handlers need.
@@ -150,9 +151,24 @@ func noIndex(next http.Handler) http.Handler {
 	})
 }
 
+// cacheStatic sets the cache policy for /static/<name> (the prefix already
+// stripped). A ?v= equal to the file's content hash, the URL ui.Asset
+// builds, names exactly these bytes, so it is cached for good. Any other v
+// is a URL some other build wrote: during a rollout an old pod can answer
+// for the new stylesheet's URL, and caching old bytes under it would pair
+// new pages with old CSS until the cache expired, so it is never stored.
+// A bare URL keeps a short TTL.
 func cacheStatic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=300")
+		v, versioned := r.URL.Query()["v"]
+		switch {
+		case !versioned:
+			w.Header().Set("Cache-Control", "public, max-age=300")
+		case len(v) == 1 && v[0] != "" && v[0] == ui.AssetVersion(r.URL.Path):
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		default:
+			w.Header().Set("Cache-Control", "no-store")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

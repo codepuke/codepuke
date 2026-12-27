@@ -289,6 +289,11 @@ Every public page: header bar, content, footer.
   project's; other pages a site description. The stylesheet and scripts
   load from `/static/<file>?v=<content hash>`, the hash computed once at
   startup, so a deploy never pairs new HTML with a cached old stylesheet.
+  The server checks `v`: the file's own hash is cached for good
+  (`public, max-age=31536000, immutable`); any other `v` is `no-store`,
+  so an old pod answering a new page's asset URL during a rollout never
+  leaves old bytes cached under it; a URL without `v` keeps a five-minute
+  TTL.
 
 ### 3.2 Prose column
 
