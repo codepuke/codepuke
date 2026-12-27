@@ -80,11 +80,16 @@ func (k *KrokiMermaid) RenderSVG(ctx context.Context, source []byte) ([]byte, er
 		return nil, fmt.Errorf("mermaid sidecar: status %d: %s", resp.StatusCode, truncate(body, 300))
 	}
 
-	// Every kroki-mermaid SVG arrives as id="container" with #container-scoped
-	// styles; two diagrams on one page would collide, so scope the id to the
-	// source hash.
+	// Every kroki-mermaid SVG names its root id="container" and every other
+	// id after it (container-L_A_B_0, container_flowchart-v2-pointEnd), and
+	// refers to them as #container... in its styles and url(#...)
+	// references. Two diagrams on one page would collide, so the prefix
+	// becomes one scoped to the source hash, in the ids and the references
+	// alike, or the edges lose their arrowhead markers. The leading space
+	// keeps attributes such as data-id and classes such as label-container
+	// out of it.
 	id := "mermaid-" + hex.EncodeToString(sum[:6])
-	svg := bytes.ReplaceAll(body, []byte(`id="container"`), []byte(`id="`+id+`"`))
+	svg := bytes.ReplaceAll(body, []byte(` id="container`), []byte(` id="`+id))
 	svg = bytes.ReplaceAll(svg, []byte("#container"), []byte("#"+id))
 
 	k.mu.Lock()

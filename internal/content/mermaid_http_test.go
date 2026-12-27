@@ -4,6 +4,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -32,6 +35,41 @@ func TestKrokiMermaid(t *testing.T) {
 		assert.NotContains(t, string(svg), "container")
 		assert.Regexp(t, `id="mermaid-[0-9a-f]{12}"`, string(svg))
 		assert.Regexp(t, `#mermaid-[0-9a-f]{12}\{fill:red\}`, string(svg))
+	})
+
+	// testdata/kroki-flowchart.svg is trimmed from a real kroki-mermaid
+	// flowchart: ids prefixed "container-" and "container_", a
+	// "label-container" class, and edges whose arrowheads are markers
+	// referenced as url(#container_...).
+	t.Run("every reference resolves inside its own diagram", func(t *testing.T) {
+		t.Parallel()
+		fixture, err := os.ReadFile("testdata/kroki-flowchart.svg")
+		require.NoError(t, err)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write(fixture)
+		}))
+		t.Cleanup(srv.Close)
+
+		k := content.NewKrokiMermaid(srv.URL)
+		first, err := k.RenderSVG(t.Context(), []byte("flowchart LR; A-->B"))
+		require.NoError(t, err)
+		second, err := k.RenderSVG(t.Context(), []byte("flowchart LR; C-->D"))
+		require.NoError(t, err)
+
+		ids := svgIDs(string(first))
+		refs := regexp.MustCompile(`url\(#([^)]+)\)`).FindAllStringSubmatch(string(first), -1)
+		require.NotEmpty(t, refs)
+		for _, ref := range refs {
+			assert.Contains(t, ids, ref[1], "url(#%s) names no id in the diagram", ref[1])
+		}
+		for id := range ids {
+			assert.False(t, strings.HasPrefix(id, "container"), "id %q kept the shared prefix", id)
+		}
+		assert.Contains(t, string(first), `class="basic label-container"`, "classes are not ids")
+
+		for id := range svgIDs(string(second)) {
+			assert.NotContains(t, ids, id, "two diagrams on one page share id %q", id)
+		}
 	})
 
 	t.Run("caches by source hash", func(t *testing.T) {
@@ -72,4 +110,12 @@ func TestKrokiMermaid(t *testing.T) {
 		srv.Close()
 		require.Error(t, k.Ready(t.Context()))
 	})
+}
+
+func svgIDs(svg string) map[string]bool {
+	ids := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\sid="([^"]+)"`).FindAllStringSubmatch(svg, -1) {
+		ids[m[1]] = true
+	}
+	return ids
 }
