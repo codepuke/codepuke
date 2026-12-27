@@ -26,6 +26,8 @@ tweak, not a product behavior.
 
 ```css
 :root {
+  color-scheme: light dark;  /* scrollbars and form controls follow too */
+
   /* color, by role */
   --color-bg:         #f2f5ec;  /* page ground */
   --color-surface:    #e8ede0;  /* raised panels: figures, pane headers */
@@ -132,7 +134,10 @@ tweak, not a product behavior.
 ```
 
 `body { background: var(--color-bg); color: var(--color-ink); }` must be
-explicit; never rely on a UA default ground.
+explicit; never rely on a UA default ground. `color-scheme: light dark`
+(plus `<meta name="color-scheme" content="light dark">` in every head)
+tells the browser the page follows the scheme, so native scrollbars,
+checkboxes and inputs are dark in dark mode.
 
 `--color-diagram` is not overridden in dark mode on purpose: mermaid
 renders dark ink (`#333` edges and labels) for a light ground, so a

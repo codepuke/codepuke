@@ -4,6 +4,10 @@
 
 /* 1. tokens */
 :root {
+  /* the site follows prefers-color-scheme, so form controls and
+     scrollbars follow it too */
+  color-scheme: light dark;
+
   /* color, by role */
   --color-bg:         #f2f5ec;
   --color-surface:    #e8ede0;

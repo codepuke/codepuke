@@ -171,6 +171,7 @@ func TestLayout(t *testing.T) {
 	assert.Contains(t, body, `<main class="site-main" id="main.content"><!--email_off-->`)
 	assert.Contains(t, body, `<!--/email_off--></main>`)
 	assert.Contains(t, body, `<nav aria-label="site">`)
+	assert.Contains(t, body, `<meta name="color-scheme" content="light dark">`)
 	assert.Contains(t, body, `<meta name="description" content="`+ui.SiteDescription+`">`)
 	assert.Contains(t, body, `<meta property="og:title" content="projects // codepuke">`)
 	assert.Contains(t, body, `<meta property="og:url" content="https://codepuke.example/projects">`)
