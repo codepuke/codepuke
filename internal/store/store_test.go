@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
@@ -273,4 +274,97 @@ func TestCategoryCascade(t *testing.T) {
 
 	assert.Zero(t, joinRows, "join rows cascade with the document")
 	assert.Equal(t, 1, catRows, "the category itself survives")
+}
+
+func TestArticleRerender(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	read := func(t *testing.T, id int64) (html string, version int, updated time.Time) {
+		t.Helper()
+		require.NoError(t, testPool.QueryRow(ctx,
+			`select body_html, render_version, updated_at from documents where id = $1`, id).
+			Scan(&html, &version, &updated))
+		return html, version, updated
+	}
+	stale := func(t *testing.T, version int, id int64) (store.StaleArticle, bool) {
+		t.Helper()
+		rows, err := testStore.ListStaleArticles(ctx, version)
+		require.NoError(t, err)
+		for _, a := range rows {
+			if a.ID == id {
+				return a, true
+			}
+		}
+		return store.StaleArticle{}, false
+	}
+
+	t.Run("valid write keeps updated_at and leaves the stale list", func(t *testing.T) {
+		t.Parallel()
+		id, err := insertDocument(t, "article", "rerender-valid", nil)
+		require.NoError(t, err)
+		a, ok := stale(t, 3, id)
+		require.True(t, ok, "a version 1 article is stale at 3")
+		assert.Equal(t, "rerender-valid", a.Slug)
+		assert.Equal(t, "# md", a.BodyMD)
+		_, _, before := read(t, id)
+
+		wrote, err := testStore.SetArticleRender(ctx, id, "<p>v3</p>", 3, a.UpdatedAt)
+		require.NoError(t, err)
+		assert.True(t, wrote)
+		html, version, after := read(t, id)
+		assert.Equal(t, "<p>v3</p>", html)
+		assert.Equal(t, 3, version)
+		assert.True(t, before.Equal(after), "updated_at drives the admin list; a re-render is not an edit")
+		_, ok = stale(t, 3, id)
+		assert.False(t, ok)
+
+		wrote, err = testStore.SetArticleRender(ctx, id, "<p>again</p>", 3, a.UpdatedAt)
+		require.NoError(t, err)
+		assert.False(t, wrote, "a second replica finds nothing left to do")
+	})
+
+	t.Run("invalid write after a concurrent save", func(t *testing.T) {
+		t.Parallel()
+		id, err := insertDocument(t, "article", "rerender-edited", nil)
+		require.NoError(t, err)
+		a, ok := stale(t, 3, id)
+		require.True(t, ok)
+		_, err = testPool.Exec(ctx, `update documents set body_md = 'edited', updated_at = now() + interval '1 second' where id = $1`, id)
+		require.NoError(t, err)
+
+		wrote, err := testStore.SetArticleRender(ctx, id, "<p>stale markdown</p>", 3, a.UpdatedAt)
+		require.NoError(t, err)
+		assert.False(t, wrote)
+		html, version, _ := read(t, id)
+		assert.Equal(t, "<h1>md</h1>", html)
+		assert.Equal(t, 1, version)
+	})
+
+	t.Run("invalid write never lowers the version", func(t *testing.T) {
+		t.Parallel()
+		id, err := insertDocument(t, "article", "rerender-newer", nil)
+		require.NoError(t, err)
+		_, err = testPool.Exec(ctx, `update documents set render_version = 4 where id = $1`, id)
+		require.NoError(t, err)
+		_, ok := stale(t, 3, id)
+		assert.False(t, ok, "a newer render is not stale to an older build")
+		_, _, updated := read(t, id)
+
+		wrote, err := testStore.SetArticleRender(ctx, id, "<p>older build</p>", 3, updated)
+		require.NoError(t, err)
+		assert.False(t, wrote)
+	})
+
+	t.Run("invalid docs are not articles", func(t *testing.T) {
+		t.Parallel()
+		id, err := insertDocument(t, "doc", "rerender-doc", nil)
+		require.NoError(t, err)
+		_, ok := stale(t, 3, id)
+		assert.False(t, ok)
+		_, _, updated := read(t, id)
+		wrote, err := testStore.SetArticleRender(ctx, id, "<p>x</p>", 3, updated)
+		require.NoError(t, err)
+		assert.False(t, wrote)
+	})
 }

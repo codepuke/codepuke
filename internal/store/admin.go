@@ -138,3 +138,46 @@ func (s *Store) SetPublished(ctx context.Context, id int64, at *time.Time) error
 	}
 	return nil
 }
+
+// StaleArticle is an article whose stored render predates the running
+// pipeline, with what a re-render needs: the markdown, and the updated_at
+// it was read at.
+type StaleArticle struct {
+	ID        int64     `db:"id"`
+	Slug      string    `db:"slug"`
+	BodyMD    string    `db:"body_md"`
+	UpdatedAt time.Time `db:"updated_at"`
+}
+
+// ListStaleArticles returns every article, draft or published, rendered
+// below version, oldest first.
+func (s *Store) ListStaleArticles(ctx context.Context, version int) ([]StaleArticle, error) {
+	rows, err := s.pool.Query(ctx, `
+		select id, slug, body_md, updated_at
+		from documents
+		where kind = 'article' and render_version < $1
+		order by id`, version)
+	if err != nil {
+		return nil, fmt.Errorf("list stale articles: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByName[StaleArticle])
+}
+
+// SetArticleRender stores html as article id's render at version and
+// reports whether it did. It writes only while the row is still rendered
+// below version and unchanged since seen (its updated_at when the markdown
+// was read), so it never overwrites an author's newer save, never lowers a
+// newer build's render, and two replicas doing the same pass write once.
+// A re-render is not an edit: updated_at, which orders the admin list,
+// stays as it was.
+func (s *Store) SetArticleRender(ctx context.Context, id int64, html string, version int, seen time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
+		update documents
+		set body_html = $2, render_version = $3
+		where id = $1 and kind = 'article' and render_version < $3 and updated_at = $4`,
+		id, html, version, seen)
+	if err != nil {
+		return false, fmt.Errorf("set article render %d: %w", id, err)
+	}
+	return tag.RowsAffected() == 1, nil
+}

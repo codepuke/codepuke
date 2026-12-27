@@ -28,7 +28,8 @@ import (
 )
 
 // RenderVersion is stamped on every stored render. Bump it whenever the
-// pipeline's output changes shape, then run codepuke reflow.
+// pipeline's output changes shape: boot (and sync-db) re-renders every
+// article below RenderVersion; docs re-render on every boot.
 //
 // 2: heading ids follow GitHub's slugs, links resolve through
 // WithLinkResolver, and tables render inside scroll-box.
@@ -168,6 +169,15 @@ type renderOpts struct {
 	examplesDefault   string
 	linkResolver      LinkResolver
 	reservedHeadingID string
+	strictMermaid     bool
+}
+
+// WithStrictMermaid makes a diagram the pipeline cannot render an error
+// (ErrMermaidUnavailable) instead of a highlighted code block. A pass that
+// re-renders stored HTML uses it, so a server started without a mermaid
+// renderer never overwrites stored diagrams with their source.
+func WithStrictMermaid() RenderOption {
+	return func(o *renderOpts) { o.strictMermaid = true }
 }
 
 // WithExamplesDefault stamps data-default="<lang>" on every code-tabs block
@@ -198,7 +208,7 @@ func (p *Pipeline) Render(ctx context.Context, source []byte, opts ...RenderOpti
 	pctx.Set(reservedHeadingIDKey, o.reservedHeadingID)
 	doc := p.md.Parser().Parse(text.NewReader(source), parser.WithContext(pctx))
 
-	slots, err := p.renderMermaid(ctx, doc, source)
+	slots, err := p.renderMermaid(ctx, doc, source, o.strictMermaid)
 	if err != nil {
 		return nil, err
 	}
@@ -230,8 +240,9 @@ type mermaidSlot struct {
 
 // renderMermaid renders every ```mermaid fence and replaces its node with a
 // placeholder token that survives sanitization; Render splices the SVG back
-// in afterwards so bluemonday never needs an SVG allowlist.
-func (p *Pipeline) renderMermaid(ctx context.Context, doc ast.Node, source []byte) ([]mermaidSlot, error) {
+// in afterwards so bluemonday never needs an SVG allowlist. Unless strict,
+// a fence the renderer is unavailable for stays a code block.
+func (p *Pipeline) renderMermaid(ctx context.Context, doc ast.Node, source []byte, strict bool) ([]mermaidSlot, error) {
 	var fences []*ast.FencedCodeBlock
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if fcb, ok := n.(*ast.FencedCodeBlock); entering && ok && string(fcb.Language(source)) == "mermaid" {
@@ -244,7 +255,7 @@ func (p *Pipeline) renderMermaid(ctx context.Context, doc ast.Node, source []byt
 	for _, fcb := range fences {
 		diagram := fencedContent(fcb, source)
 		svg, err := p.mermaid.RenderSVG(ctx, diagram)
-		if errors.Is(err, ErrMermaidUnavailable) {
+		if errors.Is(err, ErrMermaidUnavailable) && !strict {
 			continue // stays a highlighted code block
 		}
 		if err != nil {

@@ -41,7 +41,8 @@ func run() error {
 	}
 }
 
-// syncDBCmd runs one standalone docs sync against the configured database.
+// syncDBCmd brings the configured database up to this build without
+// serving: the docs sync and the article re-render pass that boot runs.
 func syncDBCmd() error {
 	cfg, err := config.Parse(os.LookupEnv)
 	if err != nil {
@@ -65,7 +66,11 @@ func syncDBCmd() error {
 	if err != nil {
 		return err
 	}
-	return syncDB(ctx, st, pipeline)
+	if err := syncDB(ctx, st, pipeline); err != nil {
+		return err
+	}
+	rerenderArticles(ctx, st, pipeline)
+	return nil
 }
 
 func serve() error {
@@ -96,6 +101,7 @@ func serve() error {
 	if err := syncDB(ctx, st, pipeline); err != nil {
 		return err
 	}
+	rerenderArticles(ctx, st, pipeline)
 
 	deps := web.Deps{Store: st, Content: contentfs.FS, BaseURL: cfg.BaseURL, NoIndex: cfg.NoIndex}
 	if cfg.AuthEnabled() {

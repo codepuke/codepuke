@@ -326,6 +326,25 @@ func TestMermaid(t *testing.T) {
 		assert.NotContains(t, out, "<svg")
 	})
 
+	t.Run("strict mode makes an unavailable renderer an error", func(t *testing.T) {
+		t.Parallel()
+		p := content.New(content.Options{})
+		_, err := p.Render(t.Context(), []byte(md), content.WithStrictMermaid())
+		require.ErrorIs(t, err, content.ErrMermaidUnavailable)
+
+		plain, err := p.Render(t.Context(), []byte("no diagrams\n"), content.WithStrictMermaid())
+		require.NoError(t, err, "nothing to render, nothing missing")
+		assert.Contains(t, string(plain), "no diagrams")
+	})
+
+	t.Run("strict mode renders with a renderer", func(t *testing.T) {
+		t.Parallel()
+		p := content.New(content.Options{Mermaid: fakeMermaid{svg: []byte(`<svg></svg>`)}})
+		out, err := p.Render(t.Context(), []byte(md), content.WithStrictMermaid())
+		require.NoError(t, err)
+		assert.Contains(t, string(out), `<figure class="fig"><svg></svg></figure>`)
+	})
+
 	t.Run("renderer failure is a render error", func(t *testing.T) {
 		t.Parallel()
 		p := content.New(content.Options{Mermaid: fakeMermaid{err: fmt.Errorf("sidecar exploded")}})

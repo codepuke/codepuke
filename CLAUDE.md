@@ -121,8 +121,12 @@ comments and no comment schema. Projects carry `position` (display order)
 and `role` (`library // go`), and sync-db sets their `version` from the
 newest tag sync found.
 
-Bumping the render pipeline means bumping `render_version` and running
-`codepuke reflow`, which re-renders every row below the current version.
+Bumping the render pipeline means bumping `content.RenderVersion`. Boot
+(and `codepuke sync-db`) re-renders every article below it; docs re-render
+on every boot. The article pass never blocks boot: an article that fails
+to render keeps its stored HTML and version and is retried on the next
+boot, diagrams must render (no silent fallback to code), a row edited
+since it was read is left alone, and the pass stops after 25 seconds.
 
 ### Custom markdown blocks
 
