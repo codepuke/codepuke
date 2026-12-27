@@ -6,9 +6,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -120,8 +123,7 @@ func (a *Authenticator) Begin(w http.ResponseWriter, r *http.Request, returnTo s
 	}
 	a.setCookie(w, loginCookie, token, loginTTL)
 
-	url := conf.AuthCodeURL(ls.State, oauth2.S256ChallengeOption(ls.Verifier))
-	http.Redirect(w, r, url, http.StatusFound)
+	http.Redirect(w, r, conf.AuthCodeURL(ls.State, oauth2.S256ChallengeOption(ls.Verifier)), http.StatusFound)
 	return nil
 }
 
@@ -182,14 +184,50 @@ func (a *Authenticator) Complete(w http.ResponseWriter, r *http.Request) (string
 	if err := a.WriteSession(w, session); err != nil {
 		return "", err
 	}
-	return ls.Return, nil
+	// Sanitized again: a login cookie sealed by an older build may carry a
+	// return path the current rules reject.
+	return sanitizeReturn(ls.Return), nil
 }
 
-// sanitizeReturn keeps the post-login redirect on this site: a path starting
-// with a single slash. Anything else lands on /admin.
+// sanitizeReturn keeps the post-login redirect on this site. It accepts only
+// a path-absolute reference (one leading slash, no scheme, host or user)
+// with no backslash or control character anywhere, since browsers read "/\"
+// as "//" and strip tabs and newlines from URLs. It returns the cleaned,
+// still-escaped path plus the query: never the decoded path, because the
+// return parameter arrives decoded once already and url.Parse decodes it
+// again, which would turn "/%5Cevil" back into "/\evil". Anything else, and
+// any result that fails localPath, lands on /admin.
 func sanitizeReturn(p string) string {
-	if strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") {
-		return p
+	const fallback = "/admin"
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") ||
+		strings.ContainsFunc(p, func(r rune) bool { return r == '\\' || unicode.IsControl(r) }) {
+		return fallback
 	}
-	return "/admin"
+	u, err := url.Parse(p)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
+		return fallback
+	}
+	escaped := u.EscapedPath()
+	out := path.Clean(escaped)
+	if strings.HasSuffix(escaped, "/") && out != "/" {
+		out += "/"
+	}
+	if u.RawQuery != "" {
+		out += "?" + u.RawQuery
+	}
+	if !localPath(out) {
+		return fallback
+	}
+	return out
+}
+
+// localPath reports whether a browser resolving s against this site stays
+// on it: s starts with one slash, the next byte is neither a slash nor a
+// backslash, and s holds no space, control byte or backslash that a URL
+// parser strips or reads as a separator. This is the WHATWG condition for
+// a relative reference to go straight from relative-slash to path state.
+func localPath(s string) bool {
+	return strings.HasPrefix(s, "/") &&
+		(len(s) == 1 || (s[1] != '/' && s[1] != '\\')) &&
+		!strings.ContainsFunc(s, func(r rune) bool { return r < 0x21 || r == 0x7f || r == '\\' })
 }

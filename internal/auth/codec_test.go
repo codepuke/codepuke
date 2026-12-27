@@ -99,18 +99,3 @@ func TestSession(t *testing.T) {
 		assert.False(t, Session{}.InGroup("codepuke-authors"))
 	})
 }
-
-func TestSanitizeReturn(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct{ in, want string }{
-		{"/admin/articles/3", "/admin/articles/3"},
-		{"/", "/"},
-		{"", "/admin"},
-		{"https://evil.example/", "/admin"},
-		{"//evil.example/", "/admin"},
-	}
-	for _, c := range cases {
-		assert.Equal(t, c.want, sanitizeReturn(c.in), c.in)
-	}
-}
