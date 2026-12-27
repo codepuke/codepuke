@@ -908,8 +908,10 @@ they add, not a third element.
    sections, syncs instances through the `codepuke:lang` document event,
    anchors the clicked block on switch, and persists to
    `localStorage["codepuke:lang"]` only where no `data-default` context
-   applies. Roughly eighty lines. Without it: all variants visible with
-   labels.
+   applies. With site data blocked, reading `localStorage` at all throws,
+   so every access sits inside a `try` and the tabs work without
+   remembering. Roughly ninety lines. Without it: all variants visible
+   with labels.
 2. **`<scroll-box>`** (4c): measures `scrollWidth` against `clientWidth`,
    toggles `data-overflow` and the overflowing child's `tabindex`,
    re-measures via one ResizeObserver. Roughly twenty-five lines. Without

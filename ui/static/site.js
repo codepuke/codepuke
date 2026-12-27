@@ -55,6 +55,25 @@ function addCopyButton(host, findPre) {
   host.append(button);
 }
 
+// The stored language choice. With site data blocked even reading the
+// localStorage property throws, so each access sits whole inside a try:
+// the tabs then work without remembering.
+function storedLang() {
+  try {
+    return localStorage.getItem("codepuke:lang");
+  } catch {
+    return null;
+  }
+}
+
+function storeLang(lang) {
+  try {
+    localStorage.setItem("codepuke:lang", lang);
+  } catch {
+    // not remembered; nothing else depends on it
+  }
+}
+
 // 4a. <code-tabs>: builds the tab row, toggles sections, and keeps every
 // instance on the page in sync. Page context beats stored preference: a
 // data-default attribute (baked in by the renderer for project docs) wins
@@ -124,14 +143,14 @@ customElements.define("code-tabs", class extends HTMLElement {
       }
     };
     document.addEventListener("codepuke:lang", (e) => this.show(e.detail));
-    this.show(this.dataset.default || localStorage.getItem("codepuke:lang"));
+    this.show(this.dataset.default || storedLang());
   }
 
   // select switches every block on the page to lang, keeping this block
   // where it is on screen.
   select(lang) {
     if (!this.dataset.default) {
-      localStorage.setItem("codepuke:lang", lang);
+      storeLang(lang);
     }
     const top = this.getBoundingClientRect().top;
     document.dispatchEvent(new CustomEvent("codepuke:lang", { detail: lang }));
