@@ -99,6 +99,7 @@
 
 @media (max-width: 480px) {
   :root {
+    --fs-display: 48px;
     --fs-h1:    28px;
     --fs-ui:    13.5px;
     --fs-code:  12.5px;
@@ -281,9 +282,14 @@ pre.chroma, .chroma pre {
   max-width: var(--prose-max);
   margin: 0 auto;
 }
+/* A long URL or identifier breaks rather than widening a phone page;
+   tables keep normal wrapping, because they scroll (4c) and anywhere would
+   squeeze every column to a letter's width. */
 .prose-body {
   font: var(--fs-prose) / var(--lh-prose) var(--font-prose);
+  overflow-wrap: anywhere;
 }
+.prose-body table { overflow-wrap: normal; }
 /* Prose links are accent and underlined: in light mode the accent sits
    only 3:1 from body text, so color alone does not mark a link. The 0x
    chips and footnote markers are never underlined. */
@@ -896,7 +902,10 @@ scroll-box[data-overflow]:has(> .copy-code)::before {
   letter-spacing: var(--track-label);
   color: var(--color-ink-muted);
 }
-.docs-pager .pager-title { font: 700 var(--fs-title) / var(--lh-tight) var(--font-mono); }
+.docs-pager .pager-title {
+  font: 700 var(--fs-title) / var(--lh-tight) var(--font-mono);
+  overflow-wrap: anywhere;
+}
 
 /* 4e. footnotes */
 .footnote-ref {

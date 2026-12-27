@@ -121,6 +121,7 @@ tweak, not a product behavior.
 
 @media (max-width: 480px) {
   :root {
+    --fs-display: 48px;
     --fs-h1:    28px;
     --fs-ui:    13.5px;
     --fs-code:  12.5px;
@@ -159,7 +160,9 @@ must land in the stylesheet as the token named here:
   Snap to the `--sp-*` scale. 18px phone padding is the one survivor, kept as
   the 480px value of `--page-pad`.
 - The 404 board renders "NOT FOUND" at 72px; the wordmark and the gq hero use
-  64px. All three are `--fs-display`. 64px wins.
+  64px. All three are `--fs-display`. 64px wins, and 48px below 480px, so
+  the wordmark (never wrapped: a break mid-word reads worse than any
+  overflow) fits a 320px screen.
 - The fade on overflow boxes is written on the boards as a gradient from
   `rgba(0,0,0,0)` to a literal background. Production writes it once, as
   `linear-gradient(to right, transparent, var(--color-code-bg))`, inside the
@@ -306,7 +309,11 @@ Used by articles and any long-form page.
 
 - One column, `max-width: var(--prose-max)`, centered inside the shell.
 - Body text: `--font-prose`, `--fs-prose / --lh-prose`. Everything else on
-  the page is mono; running prose is deliberately not.
+  the page is mono; running prose is deliberately not. The body is
+  `overflow-wrap: anywhere`, so a long URL, link text or identifier breaks
+  instead of widening a phone page; tables reset it to `normal`, because
+  they scroll (4c) and `anywhere` would let every column squeeze to a
+  letter's width.
 - Kicker above the title: `--fs-kicker` uppercase muted, the
   `article // date // author` line.
 - h1: mono 800, `--fs-h1 / --lh-tight`, uppercase, `overflow-wrap:
@@ -726,7 +733,8 @@ pages in nav order, server-side, no JS:
 A two-column grid (`--sp-4` gap, `--prose-max` wide) under a `--bw-rule`
 ink rule. Each link is a hairline box (accent border on hover): the
 direction and the target's nav number in `--fs-micro` uppercase muted,
-then its title in mono 700 `--fs-title`. Next always sits in the right
+then its title in mono 700 `--fs-title`, `overflow-wrap: anywhere` so a
+long title breaks on a phone. Next always sits in the right
 column, right-aligned, so on the first page the left column is empty and
 on the last page the right one is.
 
@@ -900,8 +908,9 @@ phone boards were drawn at, not a breakpoint.
 
 **`max-width: 480px`** (density and reflow)
 
-- Token overrides: `--fs-h1` (28px, so a long title fits), `--fs-ui`,
-  `--fs-code`, `--fs-prose`, `--page-pad` (section 1).
+- Token overrides: `--fs-display` (48px, so the wordmark fits 320px),
+  `--fs-h1` (28px, so a long title fits), `--fs-ui`, `--fs-code`,
+  `--fs-prose`, `--page-pad` (section 1).
 - Hexdump swaps to the 8-byte variant (4b).
 - `code-tabs` tab row becomes the two by two grid, with a `--sp-3` top band
   for the copy chip and, when the visible section overflows, the scrolls
