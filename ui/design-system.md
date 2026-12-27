@@ -289,8 +289,11 @@ Every public page: header bar, content, footer.
   carries `id="main.content"`, an id no heading slug can produce (heading
   ids drop dots), and the first element of `<body>` is a skip link to it:
   `<a class="skip-link" href="#main.content">skip to content</a>`, off
-  screen until focused, then an accent chip at the top left. The header
-  nav carries `aria-label="site"`.
+  screen until focused, then an accent chip at the top left. The target is
+  a layout parameter: docs pages skip past the docs nav and the phone
+  contents bar as well, to `id="docs.content"` on the article (on a docs
+  404, on the not-found block). The header nav carries
+  `aria-label="site"`.
 - Head: `<meta name="description">`, `og:title`, `og:description`, and on
   pages that have one, `og:url` and `<link rel="canonical">`, both built
   from `BASE_URL`. Docs pages use their synced description, else the
@@ -351,7 +354,9 @@ Degradation at 900px: single column. The docs sidebar is replaced by the
 details bar (contract 4d). Aside content stacks below the main column in
 source order, and a row of bordered jump links (`topics`, `projects`, in-page
 anchors) appears under the page intro so nothing is unreachable. The jump
-links are plain `<a href="#id">`; no JS.
+links are plain `<a href="#id">` in `<nav class="jump-links"
+aria-label="sections">`; no JS. The docs shell's skip link target is the
+article, past both copies of the nav (3.1).
 
 ### 3.4 Card grid
 

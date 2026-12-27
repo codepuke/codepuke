@@ -59,6 +59,16 @@ func AssetVersion(name string) string {
 	return assetVersions[name]
 }
 
+// Skip link targets (design-system.md 3.1). Both contain a dot, which no
+// heading id can, so a heading never collides with them.
+const (
+	// MainContentID is the main element's id, the default target.
+	MainContentID = "main.content"
+	// DocsContentID marks a docs page's article (or its not-found block),
+	// past the docs nav and the phone contents bar.
+	DocsContentID = "docs.content"
+)
+
 // SiteDescription describes pages that have no description of their own.
 const SiteDescription = "dated records on the gob wire format, and docs for gobspect, gq, gobspect-mcp and the gob ports"
 

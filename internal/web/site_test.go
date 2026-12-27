@@ -150,6 +150,7 @@ func TestHome(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 
 	assert.Contains(t, body, `<h1 class="wordmark">codepuke</h1>`)
+	assert.Contains(t, body, `<nav class="jump-links" aria-label="sections">`)
 	assert.Contains(t, body, `class="record-row"`)
 	assert.Contains(t, body, "The Second Record", "newest first")
 	assert.Contains(t, body, `<span class="offset">0x0000</span>`, "offsets restart at 0x0000")
@@ -185,6 +186,31 @@ func TestLayout(t *testing.T) {
 	rec := httptest.NewRecorder()
 	site.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/projects", nil))
 	assert.Empty(t, rec.Header().Get("X-Robots-Tag"), "production is indexable")
+}
+
+// On docs pages the skip link passes the docs nav (and the phone contents
+// bar) as well as the header: it targets the article, or the not-found
+// block of a docs 404.
+func TestSkipLinkTargets(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, path, href, target string
+	}{
+		{"docs page", "/docs/gobspect/overview", "#docs.content", `<article class="prose docs-prose" id="docs.content">`},
+		{"docs 404", "/docs/gobspect/nope", "#docs.content", `<div class="notfound" id="docs.content">`},
+		{"article", "/articles/second-record", "#main.content", `<main class="site-main" id="main.content">`},
+		{"site 404", "/nope", "#main.content", `<main class="site-main" id="main.content">`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, body := get(t, tt.path)
+			assert.Contains(t, body, `<a class="skip-link" href="`+tt.href+`">`)
+			assert.Contains(t, body, tt.target)
+			assert.Equal(t, 1, strings.Count(body, ` id="`+strings.TrimPrefix(tt.href, "#")+`"`), "one target")
+		})
+	}
 }
 
 func TestNoIndex(t *testing.T) {

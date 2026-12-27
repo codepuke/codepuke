@@ -4,11 +4,13 @@ import "cmp"
 
 // Layout is the public page frame (design-system.md 3.1). description is
 // the page's summary for search results and link previews; empty falls
-// back to SiteDescription. The canonical URL comes from the request's Page
-// (WithPage), and pages without one (errors) get none. The page content
-// sits between Cloudflare's email_off markers.
-templ Layout(title, description string) {
+// back to SiteDescription. skipTo is the id the skip link targets; empty
+// means the main element (MainContentID). The canonical URL comes from the
+// request's Page (WithPage), and pages without one (errors) get none. The
+// page content sits between Cloudflare's email_off markers.
+templ Layout(title, description, skipTo string) {
 	{{ description = cmp.Or(description, SiteDescription) }}
+	{{ skipTo = cmp.Or(skipTo, MainContentID) }}
 	{{ canonical := pageFrom(ctx).CanonicalURL }}
 	<!DOCTYPE html>
 	<html lang="en">
@@ -29,7 +31,7 @@ templ Layout(title, description string) {
 			<script src={ Asset("site.js") } defer></script>
 		</head>
 		<body>
-			<a class="skip-link" href="#main.content">skip to content</a>
+			<a class="skip-link" href={ templ.SafeURL("#" + skipTo) }>skip to content</a>
 			<header class="site-header">
 				<a class="site-name" href="/">codepuke</a>
 				<nav aria-label="site">
@@ -38,7 +40,7 @@ templ Layout(title, description string) {
 					<a href="/rss.xml">rss</a>
 				</nav>
 			</header>
-			<main class="site-main" id="main.content">
+			<main class="site-main" id={ MainContentID }>
 				// Cloudflare's email obfuscation reads text such as
 				// pygob@v0.1.0 in an install command as an address and
 				// replaces it with a script-decoded link. Nothing on the

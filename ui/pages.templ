@@ -7,14 +7,14 @@ import (
 )
 
 templ Home(articles []store.ArticleSummary, groups []FamilyGroup) {
-	@Layout("codepuke", "") {
+	@Layout("codepuke", "", "") {
 		<div class="aside-shell">
 			<div>
 				<div class="home-intro">
 					<h1 class="wordmark">codepuke</h1>
 					<div class="kicker">{ "records // projects // documentation" }</div>
 				</div>
-				<nav class="jump-links">
+				<nav class="jump-links" aria-label="sections">
 					<a href="#records">records</a>
 					<a href="#projects">projects</a>
 				</nav>
@@ -52,7 +52,7 @@ templ Home(articles []store.ArticleSummary, groups []FamilyGroup) {
 }
 
 templ ArticlePage(a store.Article) {
-	@Layout(a.Title+" // codepuke", "") {
+	@Layout(a.Title+" // codepuke", "", "") {
 		<article class="prose">
 			<div class="kicker article-kicker">{ "article // " + Date(a.PublishedAt) + " // " + a.Author }</div>
 			<h1 class="article-title">{ a.Title }</h1>
@@ -69,7 +69,7 @@ templ ArticlePage(a store.Article) {
 }
 
 templ TagPage(category store.Category, articles []store.ArticleSummary) {
-	@Layout(category.Name+" // codepuke", "") {
+	@Layout(category.Name+" // codepuke", "", "") {
 		<div class="kicker">tag</div>
 		<h1 class="index-title">{ category.Name }</h1>
 		<div class="record-rows">
@@ -81,7 +81,7 @@ templ TagPage(category store.Category, articles []store.ArticleSummary) {
 }
 
 templ ArchivePage(years []ArchiveYear) {
-	@Layout("archive // codepuke", "") {
+	@Layout("archive // codepuke", "", "") {
 		<div class="kicker">archive</div>
 		<h1 class="index-title">archive</h1>
 		<nav class="seek-row" aria-label="seek">
@@ -102,7 +102,7 @@ templ ArchivePage(years []ArchiveYear) {
 }
 
 templ ProjectsPage(groups []FamilyGroup) {
-	@Layout("projects // codepuke", "") {
+	@Layout("projects // codepuke", "", "") {
 		<div class="kicker">projects</div>
 		<h1 class="index-title">projects</h1>
 		for _, g := range groups {
@@ -117,9 +117,9 @@ templ ProjectsPage(groups []FamilyGroup) {
 }
 
 templ DocPage(doc store.Doc, nav DocsNavModel, description string) {
-	@Layout(doc.Title+" // "+nav.ProjectName+" // codepuke", description) {
+	@Layout(doc.Title+" // "+nav.ProjectName+" // codepuke", description, DocsContentID) {
 		@docsShell(nav) {
-			<article class="prose docs-prose">
+			<article class="prose docs-prose" id={ DocsContentID }>
 				<div class="kicker article-kicker">{ "docs // " + nav.ProjectName }</div>
 				<h1 class="article-title">{ doc.Title }</h1>
 				<div class="prose-body">
@@ -134,9 +134,9 @@ templ DocPage(doc store.Doc, nav DocsNavModel, description string) {
 // DocNotFoundPage is the 404 for a known project's unknown page: the
 // project's docs nav stays, so the reader has a way back in.
 templ DocNotFoundPage(nav DocsNavModel) {
-	@Layout("not found // "+nav.ProjectName+" // codepuke", "") {
+	@Layout("not found // "+nav.ProjectName+" // codepuke", "", DocsContentID) {
 		@docsShell(nav) {
-			@notFound("0x194 // no such page in the " + nav.ProjectName + " docs")
+			@notFound("0x194 // no such page in the "+nav.ProjectName+" docs", DocsContentID)
 		}
 	}
 }
@@ -165,13 +165,20 @@ templ docsShell(nav DocsNavModel) {
 }
 
 templ NotFoundPage() {
-	@Layout("not found // codepuke", "") {
-		@notFound("0x194 // record does not exist")
+	@Layout("not found // codepuke", "", "") {
+		@notFound("0x194 // record does not exist", "")
 	}
 }
 
-templ notFound(kicker string) {
-	<div class="notfound">
+// notFound is the not-found block; id, when set, makes it the skip link's
+// target.
+templ notFound(kicker, id string) {
+	<div
+		class="notfound"
+		if id != "" {
+			id={ id }
+		}
+	>
 		<div class="kicker">{ kicker }</div>
 		<h1>NOT FOUND</h1>
 		<p>
