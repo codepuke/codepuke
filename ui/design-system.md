@@ -35,6 +35,7 @@ tweak, not a product behavior.
   --color-accent:     #3d7300;  /* the one green: links, active states */
   --color-on-accent:  #f2f5ec;  /* text sitting on an accent fill */
   --color-code-bg:    #e9eeda;  /* code blocks, hexdump, terminal, inputs */
+  --color-diagram:    #e8ede0;  /* mermaid figure ground, both schemes */
 
   /* syntax, by role (see section 2) */
   --syn-keyword:  #3d7300;
@@ -131,6 +132,10 @@ tweak, not a product behavior.
 
 `body { background: var(--color-bg); color: var(--color-ink); }` must be
 explicit; never rely on a UA default ground.
+
+`--color-diagram` is not overridden in dark mode on purpose: mermaid
+renders dark ink (`#333` edges and labels) for a light ground, so a
+diagram's figure keeps the light surface in both schemes (4c).
 
 Contrast is part of the palette, not a later fix: every text color reaches
 WCAG AA (4.5:1) on all three grounds (`--color-bg`, `--color-surface`,
@@ -556,7 +561,11 @@ shared by every instance.
 
 While the child overflows, the element also gives it `tabindex="0"` so a
 keyboard can focus and scroll it (focus ring: 2px accent, offset 2px); the
-attribute goes away when it fits again.
+attribute goes away when it fits again. It also sets `data-end` while the
+child is scrolled to its right end (a passive scroll listener, rechecked on
+every measure), and the fade is hidden then
+(`scroll-box[data-end]::after { display: none; }`), so it never covers the
+last characters of a line.
 
 **No-JS fallback, defined:** the base CSS (no attribute) already gives the
 child `overflow-x: auto` and an always-visible styled scrollbar. Without JS,
@@ -599,7 +608,15 @@ scroll-box[data-overflow]::after {    /* the fade */
 scroll-box > table { display: block; }
 scroll-box[data-overflow]:has(> table)::after {
   background: linear-gradient(to right, transparent, var(--color-bg)); }
+
+/* mermaid diagrams: a light figure in both schemes, and a fade to match */
+.fig:has(> svg) { background: var(--color-diagram); }
+scroll-box[data-overflow]:has(> .fig > svg)::after {
+  background: linear-gradient(to right, transparent, var(--color-diagram)); }
 ```
+
+The sanitizer strips author SVG, so the only `svg` directly inside a
+figure is a mermaid render spliced in by the pipeline.
 
 A wide table therefore scrolls inside the column like code; it never
 widens the page.
@@ -914,8 +931,9 @@ they add, not a third element.
    with labels.
 2. **`<scroll-box>`** (4c): measures `scrollWidth` against `clientWidth`,
    toggles `data-overflow` and the overflowing child's `tabindex`,
-   re-measures via one ResizeObserver. Roughly twenty-five lines. Without
-   it: native horizontal scroll with a styled, always-visible scrollbar.
+   re-measures via one ResizeObserver, and toggles `data-end` from a
+   passive scroll listener. Roughly thirty-five lines. Without it: native
+   horizontal scroll with a styled, always-visible scrollbar.
 3. **Copy buttons** (4g): one shared function, called by `<scroll-box>` for
    a code block outside code-tabs and by `<code-tabs>` for its visible
    section. Writes the code with `navigator.clipboard.writeText`, or

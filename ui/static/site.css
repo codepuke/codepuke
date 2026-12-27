@@ -13,6 +13,9 @@
   --color-accent:     #3d7300;
   --color-on-accent:  #f2f5ec;
   --color-code-bg:    #e9eeda;
+  /* mermaid diagrams render dark ink on a light ground, so their figure
+     keeps the light surface in both schemes */
+  --color-diagram:    #e8ede0;
 
   /* syntax, by role */
   --syn-keyword:  #3d7300;
@@ -695,10 +698,16 @@ scroll-box[data-overflow]::after {
   pointer-events: none;
   background: linear-gradient(to right, transparent, var(--color-code-bg));
 }
-/* Tables sit on the page ground, not a code fill. */
+/* Tables sit on the page ground, not a code fill; diagrams on theirs. */
 scroll-box[data-overflow]:has(> table)::after {
   background: linear-gradient(to right, transparent, var(--color-bg));
 }
+scroll-box[data-overflow]:has(> .fig > svg)::after {
+  background: linear-gradient(to right, transparent, var(--color-diagram));
+}
+/* Scrolled to the end, nothing is left to fade into: the last characters
+   show in full (the element sets data-end). */
+scroll-box[data-end]::after { display: none; }
 /* Beside a copy chip, the scrolls chip moves to its left. */
 scroll-box[data-overflow]:has(> .copy-code)::before {
   right: calc(10px + var(--copy-w) + var(--sp-2));
@@ -743,6 +752,9 @@ scroll-box[data-overflow]:has(> .copy-code)::before {
   padding-top: var(--sp-2);
 }
 .fig svg { display: block; }
+/* A mermaid diagram (the only svg the pipeline puts in a figure) is drawn
+   for a light ground. */
+.fig:has(> svg) { background: var(--color-diagram); }
 
 /* 4d. docs navigation */
 .docs-nav .docs-project {

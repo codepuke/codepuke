@@ -159,9 +159,11 @@ customElements.define("code-tabs", class extends HTMLElement {
 });
 
 // 4c. <scroll-box>: toggles data-overflow when a line actually overflows,
-// so CSS can draw the chip and fade, and makes the overflowing child
-// focusable so a keyboard can scroll it. Without JS, native scroll remains.
-// A code block outside code-tabs gets its copy button here.
+// so CSS can draw the chip and fade, and data-end once it is scrolled to
+// the end, so the fade stops covering the last characters. It makes the
+// overflowing child focusable so a keyboard can scroll it. Without JS,
+// native scroll remains. A code block outside code-tabs gets its copy
+// button here.
 customElements.define("scroll-box", class extends HTMLElement {
   connectedCallback() {
     const child = this.firstElementChild;
@@ -169,6 +171,11 @@ customElements.define("scroll-box", class extends HTMLElement {
     if (child.matches("pre") && !this.closest("code-tabs")) {
       addCopyButton(this, () => child);
     }
+    const atEnd = () => {
+      const end = this.hasAttribute("data-overflow") &&
+        Math.abs(child.scrollLeft) + child.clientWidth >= child.scrollWidth - 1;
+      this.toggleAttribute("data-end", end);
+    };
     const measure = () => {
       if (child.scrollWidth > child.clientWidth) {
         this.setAttribute("data-overflow", "");
@@ -177,7 +184,9 @@ customElements.define("scroll-box", class extends HTMLElement {
         this.removeAttribute("data-overflow");
         child.removeAttribute("tabindex");
       }
+      atEnd();
     };
+    child.addEventListener("scroll", atEnd, { passive: true });
     this.resizeObserver = new ResizeObserver(measure);
     this.resizeObserver.observe(child);
     measure();
