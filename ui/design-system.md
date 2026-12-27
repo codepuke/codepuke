@@ -756,7 +756,8 @@ h2 only:
   space into `-`; drop everything else (`The gob.Encoder type` becomes
   `the-gobencoder-type`, `A & B` becomes `a--b`). Duplicates get `-1`,
   `-2`, … as on GitHub; an empty slug becomes `section`; an explicit
-  `{#id}` wins. Text-derived so deep links survive reordering. URL slugs
+  `{#id}` wins. On a docs page the `# Title` line sync dropped still
+  takes its id first, as it does on GitHub, so the numbering matches. Text-derived so deep links survive reordering. URL slugs
   (docs pages, articles) keep their own ASCII rule; only heading ids follow
   GitHub.
 - **Label derivation:** the 1-based ordinal of the h2 among the document's

@@ -165,8 +165,9 @@ func (r *nodeRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 type RenderOption func(*renderOpts)
 
 type renderOpts struct {
-	examplesDefault string
-	linkResolver    LinkResolver
+	examplesDefault   string
+	linkResolver      LinkResolver
+	reservedHeadingID string
 }
 
 // WithExamplesDefault stamps data-default="<lang>" on every code-tabs block
@@ -194,6 +195,7 @@ func (p *Pipeline) Render(ctx context.Context, source []byte, opts ...RenderOpti
 	if o.linkResolver != nil {
 		pctx.Set(linkResolverKey, o.linkResolver)
 	}
+	pctx.Set(reservedHeadingIDKey, o.reservedHeadingID)
 	doc := p.md.Parser().Parse(text.NewReader(source), parser.WithContext(pctx))
 
 	slots, err := p.renderMermaid(ctx, doc, source)

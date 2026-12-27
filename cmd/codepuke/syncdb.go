@@ -96,8 +96,9 @@ func syncDB(ctx context.Context, st *store.Store, pipeline *content.Pipeline) er
 }
 
 // renderDoc reads one synced doc from the embedded content tree and renders
-// it in its project's context: examples open on the source's language, and
-// links written for GitHub resolve to site pages.
+// it in its project's context: examples open on the source's language,
+// links written for GitHub resolve to site pages, and heading ids count the
+// title sync dropped, as GitHub does.
 func renderDoc(ctx context.Context, pipeline *content.Pipeline, links *content.DocLinks, src content.ManifestSource, doc content.ManifestDoc) (md, html []byte, err error) {
 	md, err = contentfs.FS.ReadFile(doc.File)
 	if err != nil {
@@ -105,7 +106,8 @@ func renderDoc(ctx context.Context, pipeline *content.Pipeline, links *content.D
 	}
 	html, err = pipeline.Render(ctx, md,
 		content.WithExamplesDefault(src.Lang),
-		content.WithLinkResolver(links.Resolver(src, doc.Source)))
+		content.WithLinkResolver(links.Resolver(src, doc.Source)),
+		content.WithReservedHeadingID(doc.TitleID))
 	if err != nil {
 		return nil, nil, fmt.Errorf("render %s: %w", doc.File, err)
 	}

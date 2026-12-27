@@ -142,6 +142,9 @@ func TestSync(t *testing.T) {
 		assert.Equal(t, "gq: a jq for gob streams", docs[2].Title, "quotes stripped")
 		assert.Equal(t, "Set by hand.", docs[2].Description, "front matter description wins")
 		assert.Equal(t, "docs/00-overview.md", docs[0].Source)
+		assert.Empty(t, docs[0].TitleID, "a front matter title was never a heading on GitHub")
+		assert.Equal(t, "using-the-library", docs[1].TitleID, "the dropped # Title's GitHub id")
+		assert.Equal(t, "gq", docs[2].TitleID, "a dropped # Title counts beside a front matter title")
 	})
 
 	t.Run("output feeds the render pipeline", func(t *testing.T) {
@@ -265,6 +268,34 @@ func TestSyncLinkWarnings(t *testing.T) {
 		prefix + `"../cmd/tool" names cmd/tool in gorepo, but only a relative path with an extension resolves to GitHub: write a GitHub URL`,
 		prefix + `"../../../x" resolves to /x, which is outside /docs/`,
 	}, strings.Split(strings.TrimSpace(stderr.String()), "\n"))
+}
+
+// GitHub numbers repeated heading ids across the whole file, the # Title
+// included, so a link written against GitHub to the second "Overview"
+// says #overview-1 even though the site drops the title.
+func TestSyncTitleKeepsGitHubIDs(t *testing.T) {
+	t.Parallel()
+
+	repo := initRepo(t, map[string]string{
+		"docs/00-overview.md": "# Overview\n\nSee [the details](#overview-1).\n\n## Overview\n",
+		"docs/01-api.md":      "---\ntitle: Overview\n---\nSee [there](00-overview.md#overview-1) and [here](#overview).\n\n## Overview\n",
+	})
+	base := t.TempDir()
+	sourcesPath := writeSources(t, base, sourcesFile{Sources: []sourceSpec{
+		{Name: "gorepo", Repo: "codepuke/gorepo", Path: repo, Ref: "HEAD", Lang: "go",
+			Projects: []projectSpec{{Slug: "gorepo", Docs: "docs"}}},
+	}})
+
+	var stderr strings.Builder
+	out := filepath.Join(base, "content")
+	require.NoError(t, run(sourcesPath, out, io.Discard, &stderr))
+	assert.Empty(t, stderr.String(), "every fragment lands")
+
+	m, err := content.LoadManifest(os.DirFS(out))
+	require.NoError(t, err)
+	docs := m.Sources[0].Projects[0].Docs
+	assert.Equal(t, "overview", docs[0].TitleID)
+	assert.Empty(t, docs[1].TitleID)
 }
 
 func TestDropLeadingTitle(t *testing.T) {

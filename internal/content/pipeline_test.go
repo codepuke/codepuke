@@ -181,6 +181,15 @@ func TestHeadingAnchors(t *testing.T) {
 		assert.NotContains(t, out, "fancy-title")
 	})
 
+	t.Run("a reserved id shifts the numbering as on GitHub", func(t *testing.T) {
+		t.Parallel()
+		out, err := p.Render(t.Context(), []byte("## Overview\n\n### Overview\n"), content.WithReservedHeadingID("overview"))
+		require.NoError(t, err)
+		assert.Contains(t, string(out), `<h2 id="overview-1">`)
+		assert.Contains(t, string(out), `<h3 id="overview-2">`)
+		assert.NotContains(t, string(out), `id="overview"`)
+	})
+
 	t.Run("symbols-only heading falls back to section", func(t *testing.T) {
 		t.Parallel()
 		out := render(t, p, "## !!!\n\n## ???\n")

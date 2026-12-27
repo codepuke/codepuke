@@ -92,7 +92,9 @@ Markdown files in the repo's `docs/` directory (`cmd/gq/docs/` for gq).
   quote.
 - Keep the `# Title` line at the top of the file: GitHub readers need it.
   Sync drops a leading `# ` heading from the published body, because the
-  site renders the title as the page's h1 itself.
+  site renders the title as the page's h1 itself. Heading ids still count
+  it, as GitHub does: under `# Overview`, a later `## Overview` keeps the
+  id `overview-1`, so a fragment written against GitHub still lands.
 - The page description (the `<meta name="description">` and link-preview
   text) is front matter's `description`, else the first paragraph as plain
   text, cut to 160 characters. Set `description` when the page does not

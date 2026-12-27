@@ -101,6 +101,14 @@ func TestHeadingIDs(t *testing.T) {
 		HeadingIDs([]byte(md)))
 }
 
+func TestHeadingIDsReserved(t *testing.T) {
+	t.Parallel()
+
+	md := "## Overview\n\n## Overview\n\n## Usage\n"
+	assert.Equal(t, []string{"overview-1", "overview-2", "usage"}, HeadingIDs([]byte(md), "overview"))
+	assert.Equal(t, []string{"overview", "overview-1", "usage"}, HeadingIDs([]byte(md), ""), "an empty id reserves nothing")
+}
+
 func TestLinkDestinations(t *testing.T) {
 	t.Parallel()
 

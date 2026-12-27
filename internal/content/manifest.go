@@ -38,13 +38,17 @@ type ManifestProject struct {
 // ManifestDoc is one synced docs page. File is relative to the content root;
 // Source is the path inside the origin repository. Description is the
 // page's summary for search and link previews: front matter's description,
-// else its first paragraph as plain text.
+// else its first paragraph as plain text. TitleID is the heading id GitHub
+// gives the "# Title" line sync dropped from the body, empty when it
+// dropped none; rendering reserves it (WithReservedHeadingID) so the
+// headings after it keep GitHub's numbering.
 type ManifestDoc struct {
 	Slug        string `json:"slug"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	File        string `json:"file"`
 	Source      string `json:"source"`
+	TitleID     string `json:"titleId,omitempty"`
 }
 
 // LoadManifest reads manifest.json from the root of a content tree.

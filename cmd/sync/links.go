@@ -26,7 +26,7 @@ func checkLinks(m *content.Manifest, docs map[string]string, files map[string]ma
 			projects["/docs/"+proj.Slug] = true
 			for _, doc := range proj.Docs {
 				set := map[string]bool{}
-				for _, id := range content.HeadingIDs([]byte(docs[doc.File])) {
+				for _, id := range content.HeadingIDs([]byte(docs[doc.File]), doc.TitleID) {
 					set[id] = true
 				}
 				ids["/docs/"+proj.Slug+"/"+doc.Slug] = set

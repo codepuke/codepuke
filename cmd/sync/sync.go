@@ -125,6 +125,7 @@ func run(sourcesPath, outDir string, stdout, stderr io.Writer) error {
 			source      string
 			slug        string
 			title       string
+			titleID     string
 			description string
 			body        string
 		}
@@ -167,12 +168,17 @@ func run(sourcesPath, outDir string, stdout, stderr io.Writer) error {
 				// show twice.
 				heading, body := dropLeadingTitle(body)
 				title := cmp.Or(meta["title"], heading, firstHeading(body), slug)
+				// GitHub counted the dropped title among the file's
+				// heading ids, so the render reserves its id and the
+				// headings after it keep their GitHub numbering.
+				titleID := content.HeadingSlug(heading)
 				description := cmp.Or(meta["description"], content.FirstParagraph(body))
 				pages = append(pages, docPage{
 					project:     proj.Slug,
 					source:      name,
 					slug:        slug,
 					title:       title,
+					titleID:     titleID,
 					description: truncateDescription(description, descriptionMax),
 					body:        string(body),
 				})
@@ -219,6 +225,7 @@ func run(sourcesPath, outDir string, stdout, stderr io.Writer) error {
 					Description: page.description,
 					File:        file,
 					Source:      page.source,
+					TitleID:     page.titleID,
 				})
 			}
 			ms.Projects = append(ms.Projects, mp)

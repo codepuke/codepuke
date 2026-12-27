@@ -25,7 +25,8 @@ type headingAnchors struct{}
 
 func (headingAnchors) Transform(doc *ast.Document, reader text.Reader, pc parser.Context) {
 	ordinal := 0
-	eachHeadingID(doc, reader.Source(), func(h *ast.Heading, id string, explicit bool) {
+	reserved, _ := pc.Get(reservedHeadingIDKey).(string)
+	eachHeadingID(doc, reader.Source(), []string{reserved}, func(h *ast.Heading, id string, explicit bool) {
 		if !explicit {
 			h.SetAttributeString("id", []byte(id))
 		}
@@ -42,11 +43,29 @@ func (headingAnchors) Transform(doc *ast.Document, reader text.Reader, pc parser
 	})
 }
 
+// WithReservedHeadingID counts id as taken before the first heading, as
+// GitHub counts a "# Title" line that sync dropped from the body: with
+// "overview" reserved, a "## Overview" gets overview-1, the id a link
+// written against GitHub uses. An empty id reserves nothing.
+func WithReservedHeadingID(id string) RenderOption {
+	return func(o *renderOpts) { o.reservedHeadingID = id }
+}
+
+// reservedHeadingIDKey carries the render call's reserved heading id
+// through goldmark's parser context into the heading transformer.
+var reservedHeadingIDKey = parser.NewContextKey()
+
 // eachHeadingID walks doc's headings in document order and calls fn with
 // each one's id: the author's explicit {#id} when set, otherwise the
-// deduplicated HeadingSlug of its text.
-func eachHeadingID(doc ast.Node, source []byte, fn func(h *ast.Heading, id string, explicit bool)) {
+// deduplicated HeadingSlug of its text. The non-empty reserved ids are
+// taken before the first heading.
+func eachHeadingID(doc ast.Node, source []byte, reserved []string, fn func(h *ast.Heading, id string, explicit bool)) {
 	ids := newHeadingIDs()
+	for _, id := range reserved {
+		if id != "" {
+			ids.reserve(id)
+		}
+	}
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -79,12 +98,13 @@ var outlineParser = sync.OnceValue(func() parser.Parser {
 })
 
 // HeadingIDs returns the id each heading of md gets when the pipeline
-// renders it, in document order. cmd/sync uses it to check link fragments
+// renders it, in document order; reserved holds the id passed to
+// WithReservedHeadingID, if any. cmd/sync uses it to check link fragments
 // without rendering.
-func HeadingIDs(md []byte) []string {
+func HeadingIDs(md []byte, reserved ...string) []string {
 	doc := outlineParser().Parse(text.NewReader(md))
 	var ids []string
-	eachHeadingID(doc, md, func(_ *ast.Heading, id string, _ bool) {
+	eachHeadingID(doc, md, reserved, func(_ *ast.Heading, id string, _ bool) {
 		ids = append(ids, id)
 	})
 	return ids
