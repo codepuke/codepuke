@@ -33,7 +33,11 @@ import (
 //
 // 2: heading ids follow GitHub's slugs, links resolve through
 // WithLinkResolver, and tables render inside scroll-box.
-const RenderVersion = 2
+// 3: mermaid ids and their url(#...) references share one scoped prefix
+// (arrowheads resolve), GFM task lists, column alignment and kbd survive
+// sanitizing, docs images load from their repository, a docs page counts
+// its dropped title in heading ids, and the code-tabs label is a p.
+const RenderVersion = 3
 
 // Options configures a Pipeline.
 type Options struct {
