@@ -89,6 +89,44 @@ func TestRenderMarkdown(t *testing.T) {
 		assert.Contains(t, out, "click")
 	})
 
+	t.Run("gfm task list keeps its disabled checkboxes", func(t *testing.T) {
+		t.Parallel()
+		out := render(t, p, "- [x] done\n- [ ] open\n")
+		assert.Regexp(t, `<li><input (checked="" disabled=""|disabled="" checked="") type="checkbox"/?> done</li>`, out)
+		assert.Regexp(t, `<li><input disabled="" type="checkbox"/?> open</li>`, out)
+	})
+
+	t.Run("gfm column alignment survives", func(t *testing.T) {
+		t.Parallel()
+		out := render(t, p, "| a | b | c |\n| :-- | :-: | --: |\n| 1 | 2 | 3 |\n")
+		assert.Contains(t, out, `<th style="text-align: left">a</th>`)
+		assert.Contains(t, out, `<td style="text-align: center">2</td>`)
+		assert.Contains(t, out, `<td style="text-align: right">3</td>`)
+	})
+
+	t.Run("kbd survives", func(t *testing.T) {
+		t.Parallel()
+		out := render(t, p, "press <kbd>Ctrl</kbd>+<kbd>C</kbd>\n")
+		assert.Contains(t, out, "<kbd>Ctrl</kbd>+<kbd>C</kbd>")
+	})
+
+	t.Run("inputs other than checkboxes stripped", func(t *testing.T) {
+		t.Parallel()
+		out := render(t, p, `<p><input type="text" value="x"><input type="checkbox" onclick="evil()" name="n"></p>`)
+		assert.NotContains(t, out, `type="text"`)
+		assert.NotContains(t, out, "onclick")
+		assert.NotContains(t, out, "name=")
+	})
+
+	t.Run("styles other than cell alignment stripped", func(t *testing.T) {
+		t.Parallel()
+		out := render(t, p, `<table><tr><td style="color: red; text-align: center">x</td><td style="text-align: justify">y</td></tr></table><p style="text-align: left">z</p>`)
+		assert.NotContains(t, out, "color")
+		assert.NotContains(t, out, "justify")
+		assert.Contains(t, out, `<td style="text-align: center">x</td>`)
+		assert.Contains(t, out, "<p>z</p>")
+	})
+
 	t.Run("hexdump figure passes sanitization", func(t *testing.T) {
 		t.Parallel()
 		md := "<figure class=\"hexdump\">\n<pre class=\"hexdump-16\">00000000  1f ff <span class=\"hl\">81</span>  |...|</pre>\n<figcaption>gob.Encode, all of it.</figcaption>\n</figure>\n"

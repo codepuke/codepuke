@@ -310,6 +310,12 @@ Used by articles and any long-form page.
   never wraps (`white-space: nowrap`): a wide table scrolls (4c), so an
   identifier stays whole instead of breaking mid-word on a phone.
 - `pre { tab-size: 4 }`: Go snippets are tab-indented.
+- GFM extras survive sanitization: task-list items keep goldmark's
+  disabled checkbox, which replaces the bullet (`list-style: none` on an
+  `li` that starts with one); table column alignment arrives as
+  `style="text-align: left|center|right"` on `th`/`td` (the only style the
+  sanitizer keeps) and beats the cells' default left alignment; `<kbd>` is
+  mono `--fs-code` in a hairline box with a `--bw-rule` bottom edge.
 - h2: the offset-anchor contract, section 4f.
 - Phone: full width, `--page-pad` handles the gutter, nothing else changes.
 

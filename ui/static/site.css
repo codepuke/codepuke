@@ -317,6 +317,15 @@ pre.chroma, .chroma pre {
   padding-left: var(--sp-4);
   color: var(--color-ink-muted);
 }
+/* GFM task lists: the disabled checkbox is the marker. */
+.prose-body li:has(> input[type="checkbox"]:first-child) { list-style: none; }
+.prose-body li > input[type="checkbox"]:first-child { margin: 0 var(--sp-2) 0 calc(-1 * var(--sp-5)); }
+.prose-body kbd {
+  font: var(--fs-code) var(--font-mono);
+  border: var(--bw-hairline) solid var(--color-border);
+  border-bottom-width: var(--bw-rule);
+  padding: 0 var(--sp-1);
+}
 .prose-body table { border-collapse: collapse; font-size: var(--fs-ui); }
 .prose-body th, .prose-body td {
   border: var(--bw-hairline) solid var(--color-border);

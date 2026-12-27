@@ -1,13 +1,18 @@
 package content
 
-import "github.com/microcosm-cc/bluemonday"
+import (
+	"regexp"
+
+	"github.com/microcosm-cc/bluemonday"
+)
 
 // buildPolicy is the sanitizer for rendered markdown. It starts from the UGC
 // policy and adds exactly what the design system's markup contracts emit:
 // classed chroma spans, the code-tabs and scroll-box custom elements, figures
-// (hexdump strips), goldmark footnote roles, and heading anchor ids. Mermaid
-// SVG never passes through here; it is inlined after sanitization because the
-// sidecar output is trusted.
+// (hexdump strips), goldmark footnote roles, heading anchor ids, the GFM
+// extras goldmark emits (task-list checkboxes, column alignment), and kbd.
+// Mermaid SVG never passes through here; it is inlined after sanitization
+// because the sidecar output is trusted.
 func buildPolicy() *bluemonday.Policy {
 	p := bluemonday.UGCPolicy()
 	p.AllowTables()
@@ -38,6 +43,14 @@ func buildPolicy() *bluemonday.Policy {
 	p.AllowAttrs("data-lang", "hidden").OnElements("section")
 	p.AllowAttrs("data-overflow").OnElements("scroll-box")
 	p.AllowAttrs("tabindex").OnElements("pre")
+
+	// GFM task lists render as disabled checkboxes, and column alignment
+	// as style="text-align:..." on cells; the stylesheet's left alignment
+	// would override an align attribute, so the style is what survives.
+	p.AllowElements("input", "kbd")
+	p.AllowAttrs("type").Matching(regexp.MustCompile(`^checkbox$`)).OnElements("input")
+	p.AllowAttrs("checked", "disabled").OnElements("input")
+	p.AllowStyles("text-align").MatchingEnum("left", "center", "right").OnElements("th", "td")
 
 	return p
 }
