@@ -378,6 +378,9 @@ pre.chroma, .chroma pre {
   overflow-y: auto;
   scrollbar-color: var(--color-ink-muted) var(--color-surface);
   scrollbar-width: thin;
+  /* room below the last row for a four-line outline tooltip (4d), which
+     the nav's overflow would otherwise clip */
+  padding-bottom: calc(4 * var(--fs-micro) * var(--lh-ui) + 2 * var(--sp-1) + 2 * var(--bw-hairline));
 }
 .docs-content { padding-left: var(--sp-6); min-width: 0; }
 
@@ -763,6 +766,18 @@ scroll-box[data-overflow]:has(> .copy-code)::before {
 .fig:has(> svg) { background: var(--color-diagram); }
 
 /* 4d. docs navigation */
+/* The nav scrolls, so its overflow clips anything drawn outside it: every
+   focus ring in it is inset. */
+.docs-nav a:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+/* the GitHub mark gets room for its inset ring, and a bigger target,
+   without growing its row or reaching past the nav's right edge */
+.docs-nav .gh-mark {
+  padding: var(--sp-1);
+  margin: calc(-1 * var(--sp-1)) 0;
+}
 .docs-nav .docs-project {
   display: flex;
   justify-content: space-between;
@@ -835,7 +850,7 @@ scroll-box[data-overflow]:has(> .copy-code)::before {
   color: var(--color-ink-muted);
   white-space: nowrap;
   overflow: hidden;
-  padding: 1px 0;
+  padding: 3px 0;  /* rows of about 25 px: a 24 px target */
   mask-image: linear-gradient(to right, black 82%, transparent);
   -webkit-mask-image: linear-gradient(to right, black 82%, transparent);
 }
@@ -843,8 +858,6 @@ scroll-box[data-overflow]:has(> .copy-code)::before {
 .docs-nav .nav-sub a:focus-visible {
   mask-image: none;
   -webkit-mask-image: none;
-  outline: 2px solid var(--color-accent);
-  outline-offset: -2px;
 }
 .docs-nav .nav-sub a span { color: var(--color-accent); margin-right: var(--sp-2); }
 /* The full-title tooltip stays inside its row's width (the sticky nav

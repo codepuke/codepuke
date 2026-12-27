@@ -694,6 +694,13 @@ One templ partial for the nav, rendered twice per docs page; CSS shows one:
   `position: sticky; top: --sp-4`, with `max-height: calc(100vh -
   --sp-6)` and `overflow-y: auto` (thin styled scrollbar), so it stays in
   view on long pages and scrolls on its own when taller than the window.
+  Its bottom padding holds a four-line outline tooltip
+  (`4 * --fs-micro * --lh-ui` plus the tooltip's padding and border), so
+  the last row's tooltip is never clipped. The overflow clips anything
+  drawn outside the nav, so every focus ring in it (project chips, the
+  GitHub mark, nav items, outline rows) is a 2px accent outline inset 2px;
+  the GitHub mark carries `--sp-1` padding (and a matching negative
+  vertical margin) to hold its ring.
 - Item numbers (`00`, `01`, …) are the zero-padded decimal position of the
   page in the project's nav order, which is data (doc ordering from the sync
   manifest), not markup invention. Active item: accent, 700,
@@ -701,14 +708,15 @@ One templ partial for the nav, rendered twice per docs page; CSS shows one:
 - The active item is followed by the page's h2 outline as
   `<ul class="nav-sub">`: one `<li data-title="…">` per h2, each an anchor
   link to the heading's id, showing the `0x01` label (accent) and the
-  heading text at `--fs-micro` muted. Rows are single-line, fading out via
+  heading text at `--fs-micro` muted, `3px 0` padding so each row is about
+  25px tall (a 24px target). Rows are single-line, fading out via
   a CSS mask when too long; hovering or focusing a row
   (`:hover, :focus-within`) shows the full title as a pure-CSS tooltip
   from the li's `data-title` (surface fill, hairline border). The tooltip
   is confined to its row's width (`left: 0; right: 0; width: auto`) and
   wraps, because the sticky nav scrolls and would clip anything wider. A
-  focused row drops the mask and shows a 2px accent outline inset 2px, so
-  the focus ring is never masked away. The outline is extracted
+  focused row drops the mask, so its inset focus ring is never masked
+  away. The outline is extracted
   server-side from the stored HTML's 4f anchors; both rendered copies of
   the nav carry it, and no JS is involved.
 - The duplication is server-side and free; only one copy is ever displayed,
