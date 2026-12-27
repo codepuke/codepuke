@@ -250,6 +250,30 @@ func TestAdminEditorFlow(t *testing.T) {
 	})
 }
 
+// Slugs are permanent from creation, so a title that yields none is sent
+// back to the author rather than given a made-up slug.
+func TestAdminCreateWithoutSlug(t *testing.T) {
+	t.Parallel()
+	h := newAdminHarness(t)
+	author := h.cookie(t, "codepuke-authors")
+
+	for _, title := range []string{"日本語のタイトル", "  ", "!!!"} {
+		rec := h.do(t, http.MethodPost, "/admin/articles", url.Values{"title": {title}}, author)
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "%q", title)
+		body := rec.Body.String()
+		assert.Contains(t, body, `role="alert"`, "%q", title)
+		assert.Contains(t, body, "no letters or digits a-z, 0-9", "%q", title)
+		assert.Contains(t, body, `aria-invalid="true"`, "%q", title)
+		if strings.TrimSpace(title) != "" {
+			assert.Contains(t, body, `value="`+title+`"`, "the typed title is kept")
+		}
+
+		var n int
+		require.NoError(t, testPool.QueryRow(t.Context(), `select count(*) from documents where title = $1`, strings.TrimSpace(title)).Scan(&n))
+		assert.Zero(t, n, "no draft for %q", title)
+	}
+}
+
 func TestAdminStatic(t *testing.T) {
 	t.Parallel()
 

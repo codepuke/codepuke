@@ -65,16 +65,25 @@ func (h *handlers) adminIndex(w http.ResponseWriter, r *http.Request, session au
 		h.fail(w, r, err)
 		return
 	}
-	h.render(w, r, http.StatusOK, ui.AdminIndexPage(rows, session.Name))
+	h.render(w, r, http.StatusOK, ui.AdminIndexPage(rows, session.Name, "", ""))
 }
 
 // adminCreate inserts a draft named by the form title. The slug is derived
-// once, here; a taken slug gets a numbered suffix rather than an error.
+// once, here; a taken slug gets a numbered suffix rather than an error. A
+// title with nothing to derive a slug from is sent back with a note: a
+// made-up slug would be the article's URL forever.
 func (h *handlers) adminCreate(w http.ResponseWriter, r *http.Request, session auth.Session) {
 	title := strings.TrimSpace(r.FormValue("title"))
 	slug := content.Slugify(title)
 	if slug == "" {
-		http.Redirect(w, r, "/admin", http.StatusSeeOther)
+		rows, err := h.store.ListArticlesAdmin(r.Context())
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		const note = "the title has no letters or digits a-z, 0-9, to build the article's url from. " +
+			"add some: the url is fixed once the draft exists."
+		h.render(w, r, http.StatusUnprocessableEntity, ui.AdminIndexPage(rows, session.Name, title, note))
 		return
 	}
 	for attempt := range 5 {

@@ -69,12 +69,29 @@ templ adminHeader(crumb, user string) {
 }
 
 // AdminIndexPage lists every article, drafts included, and creates drafts.
-templ AdminIndexPage(rows []store.AdminArticleRow, user string) {
+// title and note refill the new-draft form when a title was refused: note
+// says why, and title is what the author typed.
+templ AdminIndexPage(rows []store.AdminArticleRow, user, title, note string) {
 	@adminShell("admin // codepuke") {
 		@adminHeader("codepuke // admin // articles", user)
 		<main class="site-main admin-main">
+			if note != "" {
+				<p class="admin-note" id="new-title-note" role="alert">{ note }</p>
+			}
 			<form class="admin-new" method="post" action="/admin/articles">
-				<input class="in" type="text" name="title" placeholder="new article title" required/>
+				<input
+					class="in"
+					type="text"
+					name="title"
+					placeholder="new article title"
+					aria-label="new article title"
+					value={ title }
+					if note != "" {
+						aria-invalid="true"
+						aria-describedby="new-title-note"
+					}
+					required
+				/>
 				<button class="btn primary" type="submit">create draft</button>
 			</form>
 			<div class="admin-rows">

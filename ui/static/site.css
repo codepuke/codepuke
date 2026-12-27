@@ -1041,6 +1041,14 @@ scroll-box[data-overflow]:has(> .copy-code)::before {
 .state.published::before { background: var(--color-accent); }
 
 .admin-main { padding-top: var(--sp-5); padding-bottom: var(--sp-7); }
+/* why the new-draft form refused a title */
+.admin-note {
+  border-left: var(--bw-bar) solid var(--color-accent);
+  padding-left: var(--sp-3);
+  margin-bottom: var(--sp-3);
+  max-width: var(--prose-max);
+  font-size: var(--fs-meta);
+}
 .admin-new {
   display: flex;
   gap: var(--sp-3);
