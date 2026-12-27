@@ -430,11 +430,11 @@ Server output for `:::examples <topic>`; every variant ships pre-highlighted:
 ```html
 <code-tabs data-topic="encode-struct">
   <section data-lang="go">
-    <h4 class="ct-label">Go</h4>
+    <p class="ct-label">Go</p>
     <scroll-box><pre class="chroma"><!-- classed spans --></pre></scroll-box>
   </section>
   <section data-lang="typescript">
-    <h4 class="ct-label">TypeScript</h4>
+    <p class="ct-label">TypeScript</p>
     <scroll-box><pre class="chroma">…</pre></scroll-box>
   </section>
   <section data-lang="python">…</section>
@@ -444,11 +444,13 @@ Server output for `:::examples <topic>`; every variant ships pre-highlighted:
 
 `data-lang` values are chroma lexer names; the `ct-label` text is the human
 name. Section order is the site-wide language order (go, typescript, python,
-csharp).
+csharp). The label is a paragraph, not a heading: a code block sits at any
+depth of the document's outline, so an `h4` there would skip heading levels.
+Everything selects it by class.
 
 **No-JS default state (also the pre-upgrade state):** exactly what is above.
 Sections stack inside one hairline-bordered box; each `ct-label` renders as a
-`--fs-micro` uppercase accent bar row with hairline separators. This state is
+`--fs-micro` 700 uppercase accent bar row with hairline separators. This state is
 the styled base CSS, not a fallback hack; it must look finished.
 
 **A block with one section never upgrades:** it keeps the no-JS state,

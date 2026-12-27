@@ -77,7 +77,7 @@ func renderExamplesBlock(w util.BufWriter, p *Pipeline, d *directiveBlock) error
 		if !ok {
 			continue
 		}
-		fmt.Fprintf(w, `<section data-lang="%s"><h4 class="ct-label">%s</h4><scroll-box>`, l.Lang, l.Label)
+		fmt.Fprintf(w, `<section data-lang="%s"><p class="ct-label">%s</p><scroll-box>`, l.Lang, l.Label)
 		if err := highlightTo(w, ex.Lang, ex.Code); err != nil {
 			return fmt.Errorf(":::examples %s: highlight %s: %w", topic, ex.Lang, err)
 		}

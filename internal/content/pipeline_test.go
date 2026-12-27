@@ -218,10 +218,10 @@ func TestExamplesBlock(t *testing.T) {
 		out := render(t, p, ":::examples encode-struct\n")
 		assert.Contains(t, out, `<code-tabs data-topic="encode-struct">`)
 		for _, want := range []string{
-			`<section data-lang="go"><h4 class="ct-label">Go</h4><scroll-box>`,
-			`<section data-lang="typescript"><h4 class="ct-label">TypeScript</h4>`,
-			`<section data-lang="python"><h4 class="ct-label">Python</h4>`,
-			`<section data-lang="csharp"><h4 class="ct-label">C#</h4>`,
+			`<section data-lang="go"><p class="ct-label">Go</p><scroll-box>`,
+			`<section data-lang="typescript"><p class="ct-label">TypeScript</p>`,
+			`<section data-lang="python"><p class="ct-label">Python</p>`,
+			`<section data-lang="csharp"><p class="ct-label">C#</p>`,
 		} {
 			assert.Contains(t, out, want)
 		}
@@ -233,6 +233,7 @@ func TestExamplesBlock(t *testing.T) {
 		}
 		assert.IsIncreasing(t, order, "sections must follow the site-wide order")
 		assert.Contains(t, out, `class="chroma"`, "variants ship pre-highlighted")
+		assert.NotContains(t, out, "<h4", "a label is not a heading: it would jump heading levels")
 	})
 
 	t.Run("partial topic renders only its variants, ordered", func(t *testing.T) {

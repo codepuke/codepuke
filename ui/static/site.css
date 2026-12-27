@@ -597,6 +597,7 @@ code-tabs {
 code-tabs section + section { border-top: var(--bw-hairline) solid var(--color-border); }
 code-tabs .ct-label {
   font-size: var(--fs-micro);
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: var(--track-label);
   border-left: var(--bw-bar) solid var(--color-accent);
@@ -604,7 +605,8 @@ code-tabs .ct-label {
   padding: var(--sp-2) var(--sp-3);
 }
 code-tabs pre.chroma { border: none; }
-.prose-body code-tabs scroll-box { margin: 0; }
+.prose-body code-tabs scroll-box,
+.prose-body code-tabs .ct-label { margin: 0; }
 code-tabs[data-active] .ct-label { display: none; }
 
 .ct-tabs {
