@@ -17,6 +17,10 @@ Go marshaler type, such as `time.Time`, to a `GobEncoded`, unless a codec turns
 it into a Python value (see [Custom & Named Types](07-custom-types.md)). A map
 key is decoded hashable, so a struct key is a `FrozenGobStruct` and an array key
 a `tuple` (see [Collections](04-collections.md#struct-array-and-marshaler-keys)).
+An interface value decodes to the value it holds, or, with
+`wrap_interfaces=True` on `Decoder` or `decode()`, to a `GobInterface` that
+keeps its Go type's name (see
+[Interface Values](06-interfaces.md#keeping-every-go-name-wrap_interfaces)).
 
 ## `GobStruct`
 
@@ -61,13 +65,16 @@ pygob.decode(data, string_errors="replace")           # {'\ufffd': 1}
 byte that is not part of valid UTF-8 becomes a lone surrogate, and the encoder
 always writes those back as the bytes they stand for, so the string round-trips
 exactly. `"replace"` puts U+FFFD in place of each invalid sequence, which reads
-better but loses the bytes, and can make distinct map keys collide.
+better but loses the bytes; a map whose keys it would make equal is refused
+(see [Type Mapping & Limitations](08-type-mapping.md#limitations)).
 
 ## Errors
 
 `decode()` raises `GobDecodeError` for a truncated stream, an unknown type id,
 or malformed data, and its subclass `EndOfStreamError` when the stream has
-ended cleanly.
+ended cleanly. A framing error, a corrupt message length or a stream cut inside
+a message, is fatal: every later `decode()` on that `Decoder` raises
+`GobDecodeError` too (see [Streams](05-streams.md#decoding-until-the-stream-is-exhausted)).
 
 ```python
 import pygob
@@ -99,11 +106,12 @@ all rejected rather than wrapped or skipped. Every limit raises
 | Limit | pygob | Option |
 |---|---|---|
 | Message size | A body of 1 GiB or more is refused. Go's own cap is 8 GiB on 64-bit platforms (1 GiB on 32-bit). | none |
-| Nesting depth | 10,000 levels, and Python's recursion limit, which usually binds first | `max_depth` |
+| Nesting depth | 10,000 levels, and Python's recursion limit, which usually binds first; the encoder enforces the same limit, counted the same way | `max_depth` |
 | Zero-value budget | 1 Mi (1,048,576) struct field slots, plus 64 per byte of message body | `zero_value_budget` |
-| Interface type name | 1,024 bytes, as in Go | none |
+| Interface type name | 1,024 bytes of UTF-8, as in Go; the encoder refuses to write a longer one | none |
 | Type IDs | Go's `int32` range; a stream defines its own types from 64 up, as Go does | none |
 | Counts and lengths | Checked against the bytes present, never allocated ahead | none |
+| Map keys sharing one hash | 64 distinct keys of one map with one Python hash (see below) | none |
 | Strings | Valid UTF-8 | `string_errors` (see above) |
 
 `Decoder` takes every option, and so does `decode()`.
@@ -123,11 +131,20 @@ f = io.BytesIO(pygob.encode([1, 2, 3]))
 dec = Decoder(f, max_depth=100)   # the default is 10,000
 ```
 
+`max_depth` must be an `int` of 1 or more: any other type, a `bool` included,
+raises `TypeError`, and 0 or less `ValueError`, on `Decoder`, `decode()`,
+`Encoder` and `encode()` alike.
+
 Python's own recursion limit (`sys.getrecursionlimit()`, 1,000 frames by
 default) usually binds first: each level costs two or three frames, so at the
 default limit decoding stops roughly 400 to 500 levels down. That too surfaces
 as `GobDecodeError`, never as `RecursionError`. To decode legitimately deeper
 data, raise both limits.
+
+`Encoder` and `encode()` take `max_depth` too, with the same default, and
+count the same way, so a value that encodes at a given depth decodes with the
+same `max_depth`, and one too deep to decode is refused before it is written
+(see [Nesting depth](02-encoding.md#nesting-depth)).
 
 ### The zero-value budget
 
@@ -167,3 +184,20 @@ pygob.decode(data, zero_value_budget=math.inf)
 A negative value or NaN raises `ValueError`. Each slot costs Python some tens
 of bytes of memory, so at the default rate a stream can make the decoder hold
 a few kilobytes for each byte it sends: linear in the input, but large.
+
+### Hash flooding
+
+A map decodes to a `dict`, and Python does not randomize the hashes of ints,
+floats, complex numbers, tuples of them or `uuid.UUID` (the hash of its 128-bit
+int). So a stream could send a `map[complex128]T`, a `map[[2]int64]T`, or with
+`DEFAULT_CODECS` a `map[uuid.UUID]T`, whose keys all share one hash: valid gob,
+which Go decodes in milliseconds, but each insertion would compare against
+every earlier key, and 40,000 such keys took ten seconds. So the decoder counts
+a big map's distinct keys per hash value, and a map in which more than 64 share
+one raises `GobDecodeError` naming hash flooding. Legitimate data has no
+plausible route to 65 equal full hashes: Python's int and float hashes collide
+only for values that differ by multiples of 2**61 - 1. Keys whose hashes the
+stream cannot choose are not counted: strings and bytes, which Python hashes
+with a per-process key, and ints below 2**61 - 1, which hash to themselves.
+There is no option. Counting costs about a tenth more time decoding maps of
+over 64 entries, and nothing for smaller ones.

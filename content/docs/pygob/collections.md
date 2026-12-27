@@ -48,6 +48,20 @@ from the Go type name: Go sends a struct type that it first reached as a map
 key or element with an empty name, so `gob_type` may be `""`. A key taken from
 iterating over the map always works.
 
+A key struct holds a slice or a map only through a pointer (`*[]int`,
+`*map[string]int`), since Go cannot compare slices or maps, and gob sends what
+the pointer holds. In a key, such a slice decodes to a `tuple` and such a map
+to a `FrozenMap`: an immutable, hashable mapping that reads like a `dict` and
+equals any mapping with the same items. The encoder takes both back in a
+`SliceOf` or `MapOf` field, so the key re-encodes. A field that was not sent is
+a nil pointer, so it decodes to `None` in a key, where the same field in any
+other struct decodes to `[]` or `{}`.
+
+Go compares those pointers, and Python compares what they hold, so two Go keys
+whose pointers differ but point at equal slices are one key in Python. Such a
+map is a `GobDecodeError`, as any map whose distinct Go keys would collapse is
+(see [Type Mapping & Limitations](08-type-mapping.md#limitations)).
+
 ## Arrays
 
 Gob distinguishes a fixed-size array from a slice. Pass `array_length` to encode
@@ -61,6 +75,14 @@ sits in a struct, the struct's decoded schema keeps its type, `ArrayOf(GOB_INT,
 decodes to a `tuple`, which encodes as an array of its length. Only a top-level
 array comes back as a bare `list`, which encodes as a slice unless
 `array_length` is given.
+
+Go sends an array field whatever it holds, all zeros included. The one way an
+array field goes unsent is a nil pointer to one (a `*[3]int` field), so an
+absent array field decodes to `None`, as an absent struct field does, and
+`None` encodes as that nil pointer again. An array that is there must have
+exactly its type's length, wherever it appears: a field, an element, a map key
+or value, the top level, an interface value. Any other length, `[]` for a
+`[3]int` included, raises `GobEncodeError` naming both counts.
 
 ## Empty collections
 
@@ -108,6 +130,13 @@ StatsSchema = Schema(
     Coords=ArrayOf(GOB_INT, 3),
 )
 ```
+
+Every descriptor a schema field takes (a `GOB_*` constant, a `Schema`,
+`SliceOf`, `MapOf`, `ArrayOf`, `Marshaler` or `SemanticType`) is a
+`pygob.FieldType`, the type to annotate your own code with. A collection that
+contains itself, such as Go's `type S []S`, takes its element as a callable:
+`S: SliceOf = SliceOf(lambda: S)` (see
+[Recursive types](02-encoding.md#recursive-types)).
 
 With `@gobstruct`, the equivalent annotations are inferred:
 

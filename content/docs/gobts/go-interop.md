@@ -9,7 +9,10 @@ definition travels inline in the stream. Encoding one needs the name the Go
 side registered the type under. A struct decoded from an interface slot keeps
 that name as `GobObject.goName`, so it re-encodes as it is. For a struct of
 your own, `encoder.register(goName, schema)` supplies it for every `GobObject`
-whose `type` is the schema's name.
+whose schema is the same type as `schema`: the same name and fields, so
+same-named types from two packages can each have their own. A `GobObject`
+built without a schema takes the registration under its `goName`, or else the
+one schema registered under its `type`.
 
 :::examples interface-values
 
@@ -61,13 +64,56 @@ The name is Go's `reflect.Type.String()`:
 
 Go registers the basic types and slices of them on its own, but not maps or
 other composites: the Go reader must call `gob.Register(map[string]int{})`
-before it can decode one. The decoder hands non-struct interface values back
-unwrapped (`42n`, `['a', 'b']`) and without their Go name, so re-encoding one
-takes a `GobInterface` again. A struct keeps its name as `goName`.
+before it can decode one. By default the decoder hands non-struct interface
+values back unwrapped (`42n`, `['a', 'b']`) and without their Go name, so
+re-encoding one takes a `GobInterface` again. A struct keeps its name as
+`goName`.
+
+### Keeping the Go type of decoded values
+
+With `DecodeOptions.wrapInterfaces`, the decoder returns every non-nil
+interface value as a `GobInterface`, wherever it is: a struct field, a slice or
+array element, a map key or value, or a top-level interface value.
+
+```ts
+import { decode, encode, GobInterface, GobObject } from 'gobts';
+
+// Go: enc.Encode(Box{V: Celsius(21.5)}), with gob.Register(Celsius(0))
+const box = decode<GobObject>(bytes, { wrapInterfaces: true });
+const v = box.get('V') as GobInterface;
+v.goName; // 'main.Celsius'
+v.type;   // GOB_FLOAT: a named basic type travels as its base type
+v.value;  // 21.5
+
+encode(box); // Go reads Box{V: Celsius(21.5)} back
+```
+
+`goName` is the name as sent, and `type` is the descriptor of the concrete
+type the decoder builds once per type: the `GOB_*` constant for a basic type,
+`SliceOf`, `ArrayOf` or `MapOf` for a collection, `Marshaler(name, kind)` for a
+marshaler, and for a struct the `Schema` its `GobObject` carries. Structs are
+wrapped too, and the `GobObject` inside keeps its `goName`. A nil interface is
+still `null`.
+
+A wrapped value re-encodes under the same name, with a type Go accepts. The
+`int(1)` and `int64(1)` keys of a `map[any]T` stay apart, and a top-level
+interface value holding a struct goes back as an interface value, which is
+what Go needs to decode it into an `any`. Two things re-encode only with help:
+a value a codec decoded (a `Date`) needs the same codec on the encoder (decode
+without codecs for a byte-exact round trip), and a factory's output
+(`registry` or `register()`), which may hold only the struct's fields, is
+written by field name through the struct's schema. With the option on,
+`decode()` of a top-level interface value returns the `GobInterface`, not the
+bare value.
 
 A nil interface is `null` in both directions, map keys included: Go's
 `map[any]int{nil: 1, "a": 2}` decodes to a `Map` whose `get(null)` is `1n`, and
-a `null` key encodes as a nil interface.
+a `null` key encodes as a nil interface. At the top level, `encode(null)` writes
+a nil interface value, as Go's `Encode(&x)` does for a nil `x` of type `any`
+(`undefined` is an error). A top-level array or `Map` whose elements, keys or
+values include a `null` or a `GobInterface` anywhere has interface elements,
+keys or values, so a decoded `[]any` or `map[any]T` re-encodes with no options;
+a bare value beside them still needs its `GobInterface`.
 
 ### Nested interfaces
 
@@ -119,7 +165,36 @@ the byte stream is shorter than the one for `Point{3, 4}`. The decoder
 pre-populates every field with its zero value before applying the wire's field
 deltas, so the omitted `Y` comes back as `0n`.
 
+Struct and array fields are the exception: Go sends them even when every field
+or element is zero, and omits one only when it is a nil pointer (`*Point`,
+`*[3]int`). Such an absent field decodes to `null`, and `null` encodes as the
+nil pointer again. An array value must have exactly its type's length: the
+encoder throws `GobEncodeError` for any other count, wherever the array is.
+
+Maps differ from slices. Go omits an empty slice field (gob cannot tell it from
+a nil one), but sends an empty map, since a receiver writing to a nil map
+panics, and omits only a nil one. So the encoder sends an empty `Map` with no
+entries, and omits a `null` one. On the way in, a nil Go map (or nil `*map`)
+and an empty one both decode to an empty `Map`, which re-encodes as an empty
+map: Go reads a non-nil map back. Set the field to `null` to send Go a nil
+map.
+
 :::examples zero-fields-omitted
+
+Marshaler fields (`time.Time`, `uuid.UUID`, any `GobEncoder` or
+`BinaryMarshaler` type) are absent in two cases Go treats alike: when the value
+is zero (`IsZero()`, as Go's zero time is) and when it is a nil pointer. The
+wire cannot tell them apart, so an absent marshaler field decodes to `null`,
+with a codec or without one, and `null` re-encodes as an absent field, which Go
+reads back as it was. Read such fields with optional chaining:
+
+```ts
+const created = (event.get('CreatedAt') as Date | null)?.toISOString();
+```
+
+A zero value you set yourself, such as Go's zero time as a `Date`, is sent
+where Go would omit it. Go reads it back as the same zero value, so this is
+harmless.
 
 ## Wire format notes
 

@@ -70,7 +70,13 @@ historical zones). Anything else raises `GobDecodeError`. A valid time that
 24 hours or more, decodes to its `GobEncoded` instead, so decoding succeeds and
 the value re-encodes unchanged. Two things do not survive the trip into a
 `datetime`: nanoseconds below a microsecond, and the difference between UTC and
-a fixed zero offset, which both come back as UTC.
+a fixed zero offset, which both come back as UTC. Nor does the zone, for
+equality: two `datetime`s at one instant in different zones are equal. So a map
+whose `time.Time` keys (or keys holding one) are distinct in Go but would be
+equal as `datetime`s, one instant in two zones or two times under a
+microsecond apart, is a `GobDecodeError` with `DEFAULT_CODECS`, rather than a
+map with an entry lost; decode it without codecs to keep every key as the
+`GobEncoded` Go wrote.
 
 Encoding goes the other way: a `datetime` whose offset has seconds becomes
 version 2, as in Go, and an offset Go cannot write raises `GobEncodeError`.
@@ -197,10 +203,14 @@ print(dec.decode())   # 6ba7b810-9dad-11d1-80b4-00c04fd430c8
 ```
 
 A decode function raises an exception for bytes that are not a valid value,
-which surfaces as `GobDecodeError`. For bytes that are valid but that its Python
-type cannot hold, it raises `pygob.Unrepresentable` instead, and the decoder
-returns the `GobEncoded`. An exception from an encode function surfaces as
-`GobEncodeError`.
+which surfaces as `GobDecodeError`, naming the type and the struct field, with
+the original as its `__cause__`. That holds for pygob's own exceptions too: a
+codec that decodes a nested gob payload and meets its end raises
+`EndOfStreamError`, which must not end the outer stream, so the reader sees a
+`GobDecodeError` and can go on to the next value. For bytes that are valid but
+that its Python type cannot hold, it raises `pygob.Unrepresentable` instead,
+and the decoder returns the `GobEncoded`. An exception from an encode function
+surfaces as `GobEncodeError`.
 
 A complete both-sides example, bridging a Go `type Celsius float64` whose
 marshaler writes eight big-endian IEEE-754 bytes:
@@ -300,3 +310,11 @@ from pygob.codecs import duration_to_timedelta, timedelta_to_duration
 td = duration_to_timedelta(5_000_000_000)         # timedelta(seconds=5)
 ns = timedelta_to_duration(timedelta(minutes=1))  # 60_000_000_000
 ```
+
+`timedelta_to_duration`, which `GOB_DURATION` uses, is exact: integer
+arithmetic, so `timedelta(seconds=1, microseconds=1)` is 1,000,001,000 ns. A
+`timedelta` beyond `time.Duration`'s range, an `int64` of nanoseconds or about
+292 years either way, raises `GobEncodeError`. The way back,
+`duration_to_timedelta`, keeps microseconds, the most a `timedelta` holds, and
+drops the nanoseconds below one, truncating toward zero as Go's
+`Duration.Truncate(time.Microsecond)` does: -1,500 ns is -1 µs.

@@ -50,7 +50,9 @@ the whole point. These are the details that most often surprise people.
   either, decoding throws `GobDecodeException`; encoding too deep a value throws
   `GobEncodeException`.
 - **Nesting depth differs between the ports.** Each port caps how deeply a value may
-  nest, and each is bounded in practice by its runtime's stack:
+  nest, and each is bounded in practice by its runtime's stack. Each encoder enforces
+  its own decoder's limit, counting levels as that decoder does, so it never writes a
+  value its decoder would refuse for depth:
 
   | Port | Depth limit | Configurable | Bounded in practice by |
   |---|---|---|---|
@@ -58,8 +60,10 @@ the whole point. These are the details that most often surprise people.
   | pygob | 10,000 | yes, an option | Python's recursion limit: about 400 to 500 levels at the default |
   | gobdotnet | 10,000 | no, a constant | the thread's stack: about 1 KiB per level |
 
-  Past the stack, gobdotnet throws `GobDecodeException`; decode on a thread with a
-  16 MiB stack to reach its limit. See [Decoding](04-decoding.md#deeply-nested-values).
+  Past the stack, gobdotnet throws `GobDecodeException` when decoding and
+  `GobEncodeException` when encoding, in a value or in the type definitions it needs;
+  decode or encode on a thread with a 16 MiB stack to reach its limit. See
+  [Decoding](04-decoding.md#deeply-nested-values).
 - **The zero-value budget.** Go omits zero fields, so a struct value with thousands
   of fields can take one byte, and each field still decodes to its zero value. A
   decoder fills in at most 1,048,576 struct fields plus 64 per byte of message body,
@@ -70,15 +74,26 @@ the whole point. These are the details that most often surprise people.
   [Limits](04-decoding.md#limits).
 - **Map keys use .NET equality.** Go keys that are distinct in Go but equal in .NET,
   such as `int(1)` and `int64(1)` in a `map[any]V`, or several NaN keys, decode to one
-  entry. See [Decoding](04-decoding.md#maps).
+  entry, unless the keys are interface values decoded with `WrapInterfaces`. See
+  [Decoding](04-decoding.md#maps).
+- **Interface values other than structs need their Go name to re-encode.** A struct
+  decoded from an interface keeps the name Go sent it under; a number, slice, map or
+  marshaler keeps it only when decoded with `WrapInterfaces`, which returns every
+  interface value as a `GobInterface`. Without the option, wrap such a value in a
+  `GobInterface` to put it back in an interface. See
+  [Decoding](04-decoding.md#keeping-every-interface-values-go-name-wrapinterfaces).
 - **No pointer types.** Go pointers are transparent in gob; gobdotnet does not model
   them.
 - **No `BigInteger`.** Throws `GobEncodeException` at schema derivation: fail loud,
   never silently truncate.
-- **Arrays need a schema to encode.** Go `[3]int` decodes to an `object?[]` of
-  length 3 (a slice decodes to `List<object?>`), but the element type is not kept,
-  and a C# array property derives as a slice. To send a Go array, describe the field
-  as `GobFieldType.ArrayOf(GobFieldType.Int, length: 3)`.
+- **A top-level Go array decodes to `object?[]`, which needs its type to encode.**
+  Go's `[3]int` sent on its own decodes to an `object?[]` of 3 elements (a slice to
+  `List<object?>`, a map to `Dictionary<object, object?>`), whose C# type does not
+  say which Go type it was: encode it with
+  `enc.Encode(arr, GobFieldType.ArrayOf(GobFieldType.Int, 3))` (see
+  [Encoding](03-encoding.md#top-level-values-with-their-go-type)). An array inside a
+  decoded struct keeps its type in the struct's schema (`ArrayOf`), so it re-encodes
+  as an array with no help. A C# array property derives as a slice.
 - **`time.Duration` precision.** `TimeSpan` has 100 ns tick precision; sub-tick
   nanoseconds are truncated on decode.
 - **`time.Time` values `DateTimeOffset` cannot hold** (years outside 1 to 9999,

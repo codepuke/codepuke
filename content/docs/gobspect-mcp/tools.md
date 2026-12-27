@@ -3,7 +3,13 @@ absolute path), described in [Input convention](00-overview.md#input-convention)
 plus `read_limit` and `output_limit`, described in
 [Resource limits](#resource-limits) below. The tables leave these shared
 parameters out. A tool rejects any argument it does not declare, so a
-misspelled parameter is an error rather than a silent no-op.
+misspelled parameter is an error rather than a silent no-op. As in gq, an
+argument that would have no effect is an error too: `raw`, `bytes` or
+`max_bytes` with `format: "json"`, `compact` or `large_ints` with pretty
+output, `sort_desc`, `sort_fold` or `sort_drop_missing` without `sort`, and
+`null_on_miss` without a query, each with a message such as
+`raw has no effect with format json`. So is a negative `offset`, `limit` or
+`max_bytes`.
 
 The examples run on the demo stream from gq's
 [Getting sample data](https://github.com/codepuke/gobspect/blob/main/cmd/gq/docs/00-overview.md#getting-sample-data),
@@ -97,15 +103,15 @@ Order{
 | `index` | all | Use only the Nth top-level value (0-based); omit for all |
 | `offset` | `0` | Skip the first N results |
 | `limit` | `0` | Stop after N results (0 = no limit) |
-| `sort` | `""` | Comma-separated sort keys: query paths such as `Name` or `Address.Zip`, each optionally suffixed `:asc` or `:desc` |
-| `sort_desc` | `false` | Sort keys without an `:asc`/`:desc` suffix in descending order |
-| `sort_fold` | `false` | Case-insensitive string comparison when sorting |
-| `sort_drop_missing` | `false` | Exclude rows missing all sort keys |
-| `raw` | `false` | For string results, omit the surrounding quotes |
-| `compact` | `false` | Compact JSON, without indentation |
-| `bytes` | `"hex"` | Byte rendering: `hex`, `base64`, or `literal` |
-| `max_bytes` | `64` | Truncation limit for byte slices (0 = no limit) |
-| `null_on_miss` | `false` | Emit `null` instead of erroring when the query matches nothing |
+| `sort` | `""` | Comma-separated sort keys: query paths into each result, such as `Name` or `Address.Zip` (`.` for a scalar result), each optionally suffixed `:asc` or `:desc` |
+| `sort_desc` | `false` | Sort keys without an `:asc`/`:desc` suffix in descending order (needs `sort`) |
+| `sort_fold` | `false` | Case-insensitive string comparison when sorting (needs `sort`) |
+| `sort_drop_missing` | `false` | Exclude rows missing all sort keys (needs `sort`) |
+| `raw` | `false` | For string results, omit the surrounding quotes (pretty only) |
+| `compact` | `false` | Compact JSON, without indentation (json only) |
+| `bytes` | `"hex"` | Byte rendering: `hex`, `base64`, or `literal` (pretty only) |
+| `max_bytes` | `64` | Truncation limit for byte slices (0 = no limit; pretty only) |
+| `null_on_miss` | `false` | Emit `null` instead of erroring when the query matches nothing (needs `query`) |
 | `large_ints` | `"numbers"` | JSON rendering of integers beyond ±(2^53−1), which JavaScript rounds: `numbers` or `strings` (json only) |
 | `time_format` | RFC3339Nano | Go time layout for `time.Time` values |
 
@@ -114,8 +120,34 @@ result, not a JSON array, so there is no enclosing bracket to parse. Each
 document is indented over several lines; with `compact` each is a single line
 (JSON Lines).
 
-`null_on_miss` only applies when `query` is non-empty. An empty query selects
-the whole value and can never miss, so the flag has no effect there.
+`null_on_miss` needs a `query`. An empty query, or `.`, selects each value
+whole and can never miss, so with it the flag is an error:
+`null_on_miss has no effect without a query expression`.
+
+### Sort keys
+
+A sort key is a query path into each **result**, not into the top-level
+value: the query runs first, and the keys name parts of what it yields. So a
+query that yields scalars sorts with `.`, the result itself:
+
+```json
+{ "file": "/tmp/demo_data.gob", "query": "ID", "sort": ".:desc", "limit": 3 }
+```
+
+```text
+2499
+2498
+2497
+```
+
+With `"sort": "ID:desc"` instead, the key looks for an `ID` inside each ID,
+finds nothing, and the results come back in stream order, 1000, 1001, 1002,
+with no error. A key that matches nothing in a result sorts as nil, which
+ranks lowest: such results come first in ascending order and last in
+descending order. `sort_drop_missing` drops the results that match none of
+the keys, so the same request with it returns nothing at all. A key that
+matches several values in one result, such as `Items.*.Price`, sorts by the
+first of them. `gob_tabular` sorts the same way.
 
 `limit` is worth reaching for early. It bounds the decoding work rather than
 just the size of the response, which `output_limit` alone does not.
@@ -146,10 +178,10 @@ ID,Customer,PlacedAt
 | `index` | all | Use only the Nth top-level value (0-based); omit for all |
 | `offset` | `0` | Skip the first N results |
 | `limit` | `0` | Stop after N results (0 = no limit) |
-| `sort` | `""` | Comma-separated sort keys: query paths such as `Name` or `Address.Zip`, each optionally suffixed `:asc` or `:desc` |
-| `sort_desc` | `false` | Sort keys without an `:asc`/`:desc` suffix in descending order |
-| `sort_fold` | `false` | Case-insensitive string comparison when sorting |
-| `sort_drop_missing` | `false` | Exclude rows missing all sort keys |
+| `sort` | `""` | Comma-separated sort keys: query paths into each result, such as `Name` or `Address.Zip` (`.` for a scalar result), each optionally suffixed `:asc` or `:desc` |
+| `sort_desc` | `false` | Sort keys without an `:asc`/`:desc` suffix in descending order (needs `sort`) |
+| `sort_fold` | `false` | Case-insensitive string comparison when sorting (needs `sort`) |
+| `sort_drop_missing` | `false` | Exclude rows missing all sort keys (needs `sort`) |
 | `bytes` | `"hex"` | Byte rendering: `hex`, `base64`, or `literal` |
 | `max_bytes` | `64` | Truncation limit for byte slices (0 = no limit) |
 | `time_format` | RFC3339Nano | Go time layout for `time.Time` values |
@@ -193,15 +225,29 @@ Returns the navigable keys at a path, as a JSON string array. For a struct,
 the field names; for a slice or array, index strings (`"0"`, `"1"`, …); for a
 `map[string]T`, the map keys, in the order the stream holds them.
 
+A JSON string holds only valid UTF-8, so a key that is not valid UTF-8 comes
+back Go-quoted, as `"\xff"` (in JSON, `"\"\\xff\""`), rather than with its
+bad bytes replaced, which would make two such keys look alike. A key that
+begins with a double quote is Go-quoted too, so that no other key can pass
+for a quoted one. Every other key comes back as it is.
+
 This is the tool for walking an unfamiliar shape one level at a time, and the
 only way to discover map keys: a schema shows that a field is a
 `map[string]T`, but not which keys a particular value holds.
+
+The keys are those of the value in hand, so a struct lists only the fields it
+carries. gob leaves out a field that holds its zero value (`0`, `""`,
+`false`, nil or empty), so such a field is not listed. For every field a type
+declares, use `gob_schema`.
 
 | Parameter | Default | Description |
 |---|---|---|
 | `query` | `""` | Path to navigate to before listing keys |
 | `index` | `0` | Use only the Nth top-level value (0-based) |
-| `time_format` | RFC3339Nano | Go time layout for `time.Time` values |
+
+There is no `time_format`, since v0.5.0: field names, indices and string map
+keys are the same whatever the time layout, and so is what a query selects,
+because filters compare only strings and numbers. Sending it is an error.
 
 **`index` defaults differently here.** `gob_decode` and `gob_tabular` process
 every top-level value in the stream when `index` is omitted; `gob_keys`
@@ -221,27 +267,73 @@ therefore have a ceiling. Every tool accepts both limits:
 
 | Parameter | Default | Maximum | Bounds |
 |---|---|---|---|
-| `read_limit` | 64 MiB | 1 GiB | **Decompressed** bytes read from the input |
-| `output_limit` | 1 MiB | 16 MiB | Response bytes |
+| `read_limit` | 16 MiB for `gob_decode`, `gob_tabular` and `gob_keys`; 64 MiB for `gob_schema` and `gob_types` | 1 GiB | **Decompressed** bytes read from the input |
+| `output_limit` | 1 MiB | 16 MiB | Response bytes, the truncation notice included; at least 256 |
 
-Both take a byte count: the defaults are `67108864` and `1048576`, the
-maximums `1073741824` and `16777216`.
+Both take a byte count: the defaults are `16777216` (or `67108864`) and
+`1048576`, the maximums `1073741824` and `16777216`.
 
 `read_limit` applies after decompression, which is the number that matters: a
 small compressed input can expand enormously, and capping the compressed size
-would not stop it.
+would not stop it. A stream that passes it is an error that says so:
+
+```text
+decoding stream: gob: message 562 at offset 65464: stream passes the read limit of 65536 bytes; raise read_limit (the maximum is 1073741824)
+```
 
 Zero is rejected for both. Unlimited is precisely the configuration these
-limits exist to prevent.
+limits exist to prevent. An `output_limit` below 256 is rejected too, since
+the truncation notice needs the room.
+
+### Memory
+
+`read_limit` is also what bounds the server's memory, and the two groups of
+tools need very different amounts. `gob_decode`, `gob_tabular` and
+`gob_keys` hold a whole top-level value while they work on it, and with
+`sort`, or `gob_tabular`'s `union` mode, every result until the stream ends.
+A decoded value takes far more memory than its encoding, so these tools
+default to 16 MiB. `gob_schema` and `gob_types` decode and check every value
+but keep none, so their memory does not grow with the stream, only with its
+largest message, which gobspect caps at 64 MiB; they default to 64 MiB.
+
+Peak memory (resident set) of the server for one call, measured on
+Linux/amd64:
+
+| Call | Stream | Peak memory |
+|---|---|---|
+| `gob_decode`, pretty or json | One `[]int` of 16 million zeros, 16 MiB | 1.1 GB, 66 bytes per input byte |
+| `gob_tabular` | The same | 1.1 GB |
+| `gob_keys` | The same, listing its 16 million indices | 1.1 GB: the indices are written as they are made, so listing costs no more than decoding |
+| `gob_decode` with `sort` | 880,000 small records, 16 MiB | 443 MB, 28 bytes per input byte |
+| `gob_tabular` with `hetero: "union"` | The same | 558 MB |
+| `gob_decode` without `sort` | The same | 26 MB: results stream |
+| `gob_decode` | One `[]int` of 64 million zeros, 64 MiB, the old default | 3.0 GB |
+| `gob_schema`, `gob_types` | 3.3 million small records, 62 MB | 17 MB |
+| `gob_schema`, `gob_types` | 14 million small records, 256 MiB | 17 MB |
+| `gob_schema`, `gob_types` | One `[]int` of 64 million zeros: one 64 MiB message | 290 MB |
+
+A stream of small numbers is the worst case, because each one costs a byte
+or two on the wire and much more decoded. Raise `read_limit` for the first
+three tools only as far as the machine's memory allows: at the 1 GiB maximum
+such a stream could need about 70 GB.
 
 ### What happens at the output limit
 
-The tools differ, because their output has different natural boundaries:
+A result that fits in `output_limit` comes back whole. One that does not is
+cut short, and its last line is a notice:
+
+```text
+... output truncated at 1048576 bytes; narrow the query, lower limit, or raise output_limit
+```
+
+The notice counts toward the limit, so a truncated response is never longer
+than `output_limit`. Where the cut falls differs per tool, because their
+output has different natural boundaries:
 
 | Tool | Behavior at `output_limit` |
 |---|---|
 | `gob_decode` | Stops between whole rendered values and appends a truncation notice |
-| `gob_tabular` | Trims to a whole line and appends a truncation notice |
+| `gob_tabular` | Trims to a whole row and appends a truncation notice; a CSV row whose quoted cell holds a newline is kept or dropped whole |
 | `gob_schema` | Trims to a whole line and appends a truncation notice |
 | `gob_types` | Returns an error |
 | `gob_keys` | Returns an error |

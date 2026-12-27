@@ -15,35 +15,42 @@
   stream is self-describing. A decoded struct keeps the name as `goName` and
   re-encodes as it is, but other interface values come back unwrapped and
   without it, so re-encoding one takes a `GobInterface` (see
-  [Go Interoperability](04-go-interop.md#values-other-than-structs)).
+  [Go Interoperability](04-go-interop.md#values-other-than-structs)), unless
+  you decode with `wrapInterfaces`, which returns each interface value as a
+  `GobInterface` that re-encodes as it came (see
+  [Keeping the Go type of decoded values](04-go-interop.md#keeping-the-go-type-of-decoded-values)).
 - **Strings must be valid UTF-8 to decode.** A Go `string` may hold any bytes;
   the decoder throws `GobDecodeError` on one that is not UTF-8, unless
   `DecodeOptions.stringErrors` is `'replace'`, which decodes invalid sequences
   as U+FFFD and loses the original bytes. Use `[]byte` for binary data.
-  Encoding a string with a lone UTF-16 surrogate writes U+FFFD in its place.
+  Encoding a string with a lone UTF-16 surrogate, which UTF-8 cannot encode,
+  is a `GobEncodeError`: the encoder never changes a string silently.
 - **`SemanticType` converts on encode only.** The decoder returns the underlying
   wire primitive; convert after decoding.
-- **Array length is not preserved.** `[3]int` decodes to a `bigint[]` of length
-  3; re-encode with `ArrayOf(GOB_INT, 3)` to restore wire fidelity.
+- **A top-level array's length is not preserved.** `[3]int` decodes to a
+  `bigint[]` of length 3, which re-encodes as a slice; pass `arrayLength: 3` to
+  `encode()` to restore wire fidelity. An array in a decoded struct keeps its
+  length in the struct's schema.
 - **Map ordering is non-deterministic**, so byte-level comparison of
   map-containing streams is unreliable. Compare decoded values.
-- **Distinct Go map keys can collapse.** A decoded map is a JavaScript `Map`,
-  which compares keys with SameValueZero, so keys Go keeps apart but JavaScript
-  sees as equal become one entry, and the last one read wins. In a `map[any]T`,
-  `int(1)`, `int64(1)` and `uint(1)` all decode to `1n`. In a `map[float64]T`,
-  every NaN key (each unequal to the others in Go) decodes to the same `NaN`.
-  With `stringErrors: 'replace'`, invalid UTF-8 keys can decode to the same
-  string.
-  Struct and array keys decode to fresh objects, so they never collapse, but
-  `get()` cannot find them by value: iterate the map instead.
-- **Recursive schemas need an explicit type.** `Schema.ref(() => Node)` lets a
-  schema refer to itself, but TypeScript cannot infer the type of a constant
-  whose initializer mentions it, so declare the fields as an interface (see
-  [Recursive types](02-schemas.md#recursive-types)). A type that contains
-  itself only through slices, arrays or maps, with no struct in the cycle
-  (`type S []S`), decodes, but no `Schema` can describe it: a decoded struct
-  holding one has an undefined `schema`, and encoding that `GobObject` is a
-  `GobEncodeError`.
+- **Distinct Go map keys can be equal here.** A decoded map is a JavaScript
+  `Map`, which compares keys with SameValueZero, so keys Go keeps apart can be
+  one key here: in a `map[any]T`, `int(1)`, `int64(1)` and `uint(1)` all decode
+  to `1n`; in a `map[float64]T`, every NaN key (each unequal to the others in
+  Go) is the same `NaN`; with `stringErrors: 'replace'`, invalid UTF-8 keys can
+  decode to the same string. Rather than keep the last of them silently, the
+  decoder throws `GobDecodeError` for a map that ends up with fewer entries
+  than the stream sent, saying how many keys were lost. Decode with
+  `wrapInterfaces` to keep interface keys apart (the keys are then
+  `GobInterface`s, which never collide), keep `stringErrors: 'strict'`, and
+  decode marshaler keys without codecs. A map with several NaN keys does not
+  decode. Struct and array keys decode to fresh objects, so they never collide,
+  but `get()` cannot find them by value: iterate the map instead.
+- **Recursive types need an explicit type.** `Schema.ref(() => Node)` lets a
+  schema refer to itself, and `SliceOf(() => S)` a slice (or a map or an
+  array) contain itself, but TypeScript cannot infer the type of a constant
+  whose initializer mentions it, so spell it out (see
+  [Recursive types](02-schemas.md#recursive-types)).
 - **No async API.** Drive `decoder.feed()` from your own chunk loop for
   WebSocket or Node stream sources.
 
@@ -59,7 +66,7 @@ limits.
 | Message size | A body of 1 GiB or more (`MAX_MESSAGE_SIZE`) is refused before any of it is buffered. Go's own cap is 8 GiB on 64-bit platforms (1 GiB on 32-bit). | none |
 | Nesting depth | 1,000 levels (`DEFAULT_MAX_DEPTH`) | `maxDepth` |
 | Zero-value budget | 1 Mi (1,048,576) struct fields, plus 64 per byte of message body | `zeroValueBudget` |
-| Interface type name | 1,024 bytes, as in Go | none |
+| Interface type name | 1,024 bytes of UTF-8, as in Go; the encoder refuses to write a longer one (`GobEncodeError`) | none |
 | Type IDs | Go's `int32` range; a stream defines its own types from 64 up, each once, as Go does | none |
 | Counts and lengths | Checked against the bytes present, never allocated ahead; an array's count must equal its type's length | none |
 | Strings | Valid UTF-8 | `stringErrors` |
@@ -75,6 +82,31 @@ most `maxDepth` levels and rejects deeper values. Node's default stack holds
 about 1,500 levels of the deepest shape; raise the limit only with a bigger
 stack (`node --stack-size=…`). Past the stack, the overflow is still reported
 as a `GobDecodeError`.
+
+The encoder enforces the same limit, `EncodeOptions.maxDepth` (default
+`DEFAULT_MAX_DEPTH`, given to the `GobEncoder` constructor or `encode()`),
+counting levels exactly as the decoder does: one for each nested value that is
+not a basic type (a struct, a slice, an array, a map, an interface value, nil
+ones included, or a marshaler), with a top-level struct not counted. So a value
+that encodes at depth N decodes at depth N, and a deeper one is a
+`GobEncodeError` naming where it is. The JavaScript stack runs out first only
+past the default: under Node's default stack the encoder writes about 1,300
+levels of a linked list through interface values, the deepest shape, and Bun
+about 6,500. Exhausting the stack, in a value or in a type that nests too
+deeply, is a `GobEncodeError` too, and the encoder is usable afterwards.
+
+### Hash flooding
+
+The limits above bound memory and nesting, but not every cost. The decoder
+builds each Go map as a JavaScript `Map`, and the engines hash number and
+`bigint` keys with fixed, unseeded functions, so a hostile stream can carry
+keys chosen offline to share a hash bucket, which makes inserting them
+quadratic. Measured: a `map[int64]T` of 20,000 such keys, about 200 KB, takes
+1.2 s to decode under Node 24 instead of 5 ms, and a `map[float64]T` of 20,000
+such keys 0.4 s under Node and 0.3 s under Bun 1.3, each four times longer for
+every doubling. gobts has no remedy that keeps decoded maps plain `Map`s, so
+when the input is untrusted, bound the bytes you accept per stream, or decode
+in a worker you can stop.
 
 ### The zero-value budget
 

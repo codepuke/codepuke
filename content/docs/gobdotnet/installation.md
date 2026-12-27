@@ -4,14 +4,14 @@ As a git submodule:
 
 ```sh
 git submodule add https://github.com/codepuke/gobdotnet.git external/gobdotnet
-git -C external/gobdotnet checkout v0.1.0
+git -C external/gobdotnet checkout v0.2.1
 git add .gitmodules external/gobdotnet   # record the tag's commit, not main's
 ```
 
 or as a plain clone:
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/codepuke/gobdotnet.git external/gobdotnet
+git clone --branch v0.2.1 --depth 1 https://github.com/codepuke/gobdotnet.git external/gobdotnet
 ```
 
 Keep the checkout outside your project's folder, since the SDK compiles every `.cs`
@@ -32,9 +32,10 @@ The paths are relative to the `.csproj`; adjust them if the checkout lives elsew
 To upgrade, check out a newer tag and rebuild. Release notes are in `CHANGELOG.md`.
 
 The second reference is optional but recommended. Without it, `[GobStruct]` types
-still work, their schemas derived by reflection; with it, schemas are built at compile
-time from declaration order, and mistakes such as a mixed `[GobField(Order)]` are
-build errors. See [Source generator](06-source-generator.md).
+still work, read and created by reflection, except in a trimmed or NativeAOT app;
+with it, `partial` types get schemas built at compile time from declaration order
+and code that reads and creates them with no reflection, and mistakes such as a
+mixed `[GobField(Order)]` are build errors. See [Source generator](06-source-generator.md).
 
 The library itself takes **no external runtime dependencies**: the BCL only.
 
@@ -81,8 +82,17 @@ directly when you need to write or read more than one value over a single stream
 byte[] Gob.Encode<T>(T value, IReadOnlyDictionary<string, IGobCodec>? codecs = null);
 byte[] Gob.Encode(IDictionary<string, object?> value, GobSchema schema,
                   IReadOnlyDictionary<string, IGobCodec>? codecs = null);
+byte[] Gob.Encode(object? value, GobFieldType type,
+                  IReadOnlyDictionary<string, IGobCodec>? codecs = null);
 object? Gob.Decode(byte[] data, IReadOnlyDictionary<string, IGobCodec>? codecs = null,
-                   GobStringErrors stringErrors = GobStringErrors.Strict);
+                   GobStringErrors stringErrors = GobStringErrors.Strict,
+                   long zeroValueBudget = GobDecoder.DefaultZeroValueBudget,
+                   bool wrapInterfaces = false);
 T Gob.Decode<T>(byte[] data, IReadOnlyDictionary<string, IGobCodec>? codecs = null,
-                GobStringErrors stringErrors = GobStringErrors.Strict);
+                GobStringErrors stringErrors = GobStringErrors.Strict,
+                long zeroValueBudget = GobDecoder.DefaultZeroValueBudget,
+                bool wrapInterfaces = false);
 ```
+
+The last three parameters of `Gob.Decode` are `GobDecoder`'s `StringErrors`,
+`ZeroValueBudget` and `WrapInterfaces` (see [Decoding](04-decoding.md)).

@@ -4,7 +4,7 @@
       "name": "gobspect",
       "repo": "codepuke/gobspect",
       "ref": "main",
-      "commit": "dc310c68cc6c73cb3bdc63da84937c9932e45682",
+      "commit": "bb79ef810a91c38f984f12f72648f6b6c3e6ce74",
       "lang": "go",
       "topics": [
         "decode-struct",
@@ -34,7 +34,7 @@
       "projects": [
         {
           "slug": "gobspect",
-          "version": "v0.4.1",
+          "version": "v0.5.0",
           "docs": [
             {
               "slug": "overview",
@@ -62,7 +62,8 @@
               "title": "Gob Wire Format Reference",
               "description": "This page is a reference for the encoding/gob wire format — the byte-level encoding that gobspect reads. You do not need any of this to use the library, but…",
               "file": "docs/gobspect/wire-format.md",
-              "source": "docs/03-wire-format.md"
+              "source": "docs/03-wire-format.md",
+              "titleId": "gob-wire-format-reference"
             },
             {
               "slug": "architecture",
@@ -75,7 +76,7 @@
         },
         {
           "slug": "gq",
-          "version": "v0.4.1",
+          "version": "v0.5.0",
           "docs": [
             {
               "slug": "overview",
@@ -127,34 +128,37 @@
       "name": "gobspect-mcp",
       "repo": "codepuke/gobspect-mcp",
       "ref": "main",
-      "commit": "ad8a2da510937fbb0c39dad9937e516eb195cef0",
+      "commit": "6acf0d63c5696e78cfb5621ca10a9c3ba86660ff",
       "lang": "go",
       "topics": [],
       "projects": [
         {
           "slug": "gobspect-mcp",
-          "version": "v0.4.1",
+          "version": "v0.5.0",
           "docs": [
             {
               "slug": "overview",
               "title": "Overview",
               "description": "An MCP server that exposes Go encoding/gob stream inspection as structured tool calls. It wraps the gobspect library, so an assistant can decode and query an…",
               "file": "docs/gobspect-mcp/overview.md",
-              "source": "docs/00-overview.md"
+              "source": "docs/00-overview.md",
+              "titleId": "gobspect-mcp"
             },
             {
               "slug": "setup",
               "title": "Setup",
               "description": "gobspect-mcp is a single static binary that speaks the MCP stdio transport: it reads JSON-RPC from stdin and writes to stdout. It needs no configuration file…",
               "file": "docs/gobspect-mcp/setup.md",
-              "source": "docs/01-setup.md"
+              "source": "docs/01-setup.md",
+              "titleId": "setup"
             },
             {
               "slug": "tools",
               "title": "Tools and Queries",
               "description": "Every tool takes exactly one of data (standard base64) or file (an absolute path), described in Input convention, plus read_limit and output_limit, described…",
               "file": "docs/gobspect-mcp/tools.md",
-              "source": "docs/02-tools.md"
+              "source": "docs/02-tools.md",
+              "titleId": "tools-and-queries"
             }
           ]
         }
@@ -164,7 +168,7 @@
       "name": "gobts",
       "repo": "codepuke/gobts",
       "ref": "main",
-      "commit": "9e25a0ee205bdff4c4cb8bc35377ba3316c86279",
+      "commit": "93412fc84e228ac8fca51ed3bf80882c28687fb5",
       "lang": "typescript",
       "topics": [
         "custom-marshaler",
@@ -188,49 +192,55 @@
       "projects": [
         {
           "slug": "gobts",
-          "version": "v0.1.0",
+          "version": "v0.2.0",
           "docs": [
             {
               "slug": "overview",
               "title": "Overview",
               "description": "gobts is a pure TypeScript port of Go's encoding/gob binary serialization format that interoperates both ways: a stream Go's encoder writes decodes here, and…",
               "file": "docs/gobts/overview.md",
-              "source": "docs/00-overview.md"
+              "source": "docs/00-overview.md",
+              "titleId": "gobts"
             },
             {
               "slug": "encoding-decoding",
               "title": "Encoding and Decoding",
               "description": "encode(value, options?) and decode(bytes, options?) are one-shot conveniences that build a fresh encoder or decoder per call. GobEncoder and GobDecoder are…",
               "file": "docs/gobts/encoding-decoding.md",
-              "source": "docs/01-encoding-decoding.md"
+              "source": "docs/01-encoding-decoding.md",
+              "titleId": "encoding-and-decoding"
             },
             {
               "slug": "schemas",
               "title": "Schemas and Types",
               "description": "A Schema describes the shape of a Go type to the encoder. Schemas are required for encoding structs and are never needed for decoding: a gob stream carries…",
               "file": "docs/gobts/schemas.md",
-              "source": "docs/02-schemas.md"
+              "source": "docs/02-schemas.md",
+              "titleId": "schemas-and-types"
             },
             {
               "slug": "codecs",
               "title": "Codecs",
               "description": "Go types that implement GobEncoder, BinaryMarshaler, or TextMarshaler appear on the wire as opaque bytes tagged with a type name. A codec is the translation…",
               "file": "docs/gobts/codecs.md",
-              "source": "docs/03-codecs.md"
+              "source": "docs/03-codecs.md",
+              "titleId": "codecs"
             },
             {
               "slug": "go-interop",
               "title": "Go Interoperability",
               "description": "Wire fidelity is the point of this library: bytes Go writes must read here, and bytes written here must read in Go. The project's test suite proves the second…",
               "file": "docs/gobts/go-interop.md",
-              "source": "docs/04-go-interop.md"
+              "source": "docs/04-go-interop.md",
+              "titleId": "go-interoperability"
             },
             {
               "slug": "limitations",
               "title": "Limitations and Performance",
               "description": "Decoding untrusted bytes is safe and bounded. A stream past any of these limits is a GobDecodeError, never a raw RangeError, a stack overflow, or an…",
               "file": "docs/gobts/limitations.md",
-              "source": "docs/05-limitations.md"
+              "source": "docs/05-limitations.md",
+              "titleId": "limitations-and-performance"
             }
           ]
         }
@@ -240,7 +250,7 @@
       "name": "pygob",
       "repo": "codepuke/pygob",
       "ref": "main",
-      "commit": "363f8feef5ff19295fa93871f75bfa993d8e6de2",
+      "commit": "5e1f870a04b7f690a1d6889e513993cb04c317d1",
       "lang": "python",
       "topics": [
         "custom-marshaler",
@@ -266,70 +276,79 @@
       "projects": [
         {
           "slug": "pygob",
-          "version": "v0.1.0",
+          "version": "v0.2.0",
           "docs": [
             {
               "slug": "overview",
               "title": "Overview",
               "description": "A pure-Python encoder and decoder for Go's encoding/gob binary serialization format. No dependencies beyond the standard library.",
               "file": "docs/pygob/overview.md",
-              "source": "docs/00-overview.md"
+              "source": "docs/00-overview.md",
+              "titleId": "pygob"
             },
             {
               "slug": "installation",
               "title": "Installation",
               "description": "pygob needs Python 3.10 or later.",
               "file": "docs/pygob/installation.md",
-              "source": "docs/01-installation.md"
+              "source": "docs/01-installation.md",
+              "titleId": "installation"
             },
             {
               "slug": "encoding",
               "title": "Encoding Values",
               "description": "Scalars encode from native Python types. The one scalar that needs a wrapper is an unsigned integer: Python's int cannot say whether a value is meant to be a…",
               "file": "docs/pygob/encoding.md",
-              "source": "docs/02-encoding.md"
+              "source": "docs/02-encoding.md",
+              "titleId": "encoding-values"
             },
             {
               "slug": "decoding",
               "title": "Decoding Values",
               "description": "Decoding produces plain Python types wherever it can, and needs no schema: a gob stream carries its own type definitions inline, so it is fully self-describing.",
               "file": "docs/pygob/decoding.md",
-              "source": "docs/03-decoding.md"
+              "source": "docs/03-decoding.md",
+              "titleId": "decoding-values"
             },
             {
               "slug": "collections",
               "title": "Collections",
               "description": "A Python list encodes as a Go slice. The element type is inferred from the values.",
               "file": "docs/pygob/collections.md",
-              "source": "docs/04-collections.md"
+              "source": "docs/04-collections.md",
+              "titleId": "collections"
             },
             {
               "slug": "streams",
               "title": "Streams",
               "description": "Go's encoding/gob is designed around a stream carrying many values, not a single self-contained blob. Encoder and Decoder model that directly; the…",
               "file": "docs/pygob/streams.md",
-              "source": "docs/05-streams.md"
+              "source": "docs/05-streams.md",
+              "titleId": "streams"
             },
             {
               "slug": "interfaces",
               "title": "Interface Values",
               "description": "A Go interface{} field transmits the concrete type's name alongside the value. The two directions have different requirements.",
               "file": "docs/pygob/interfaces.md",
-              "source": "docs/06-interfaces.md"
+              "source": "docs/06-interfaces.md",
+              "titleId": "interface-values"
             },
             {
               "slug": "custom-types",
               "title": "Custom \u0026 Named Types",
               "description": "Go has two ways to put a type on the wire that is not one of gob's built-ins: implement a marshaler interface, or define a named type over a primitive. pygob…",
               "file": "docs/pygob/custom-types.md",
-              "source": "docs/07-custom-types.md"
+              "source": "docs/07-custom-types.md",
+              "titleId": "custom--named-types"
             },
             {
               "slug": "type-mapping",
               "title": "Type Mapping \u0026 Limitations",
-              "description": "Catching GobError catches both.",
+              "description": "Go leaves a marshaler field out both when it holds the type's zero value (a zero time.Time, since IsZero() says so) and when it is a nil pointer (a nil…",
               "file": "docs/pygob/type-mapping.md",
-              "source": "docs/08-type-mapping.md"
+              "source": "docs/08-type-mapping.md",
+              "titleId": "type-mapping--limitations"
             }
           ]
         }
@@ -339,7 +358,7 @@
       "name": "gobdotnet",
       "repo": "codepuke/gobdotnet",
       "ref": "main",
-      "commit": "17e6d2377d31aaf5a989b1cdc4a4c02c3c938087",
+      "commit": "284e4fdc22a1f323f6a689f50bfae796a8cefcbd",
       "lang": "csharp",
       "topics": [
         "custom-marshaler",
@@ -362,63 +381,71 @@
       "projects": [
         {
           "slug": "gobdotnet",
-          "version": "v0.1.0",
+          "version": "v0.2.1",
           "docs": [
             {
               "slug": "overview",
               "title": "Overview",
               "description": "A pure C# encoder and decoder for Go's encoding/gob binary serialization format.",
               "file": "docs/gobdotnet/overview.md",
-              "source": "docs/00-overview.md"
+              "source": "docs/00-overview.md",
+              "titleId": "gobdotnet"
             },
             {
               "slug": "installation",
               "title": "Installation",
               "description": "gobdotnet is not published to NuGet, and no package is planned for now. Add it to your solution as source, checked out at a release tag, and reference its…",
               "file": "docs/gobdotnet/installation.md",
-              "source": "docs/01-installation.md"
+              "source": "docs/01-installation.md",
+              "titleId": "installation"
             },
             {
               "slug": "schemas",
               "title": "Schemas",
               "description": "Gob is a self-describing format, so decoding a stream needs no advance knowledge of its types. Encoding does: gobdotnet has to know the Go type name and the…",
               "file": "docs/gobdotnet/schemas.md",
-              "source": "docs/02-schemas.md"
+              "source": "docs/02-schemas.md",
+              "titleId": "schemas"
             },
             {
               "slug": "encoding",
               "title": "Encoding",
               "description": "GobEncoder is a stream-oriented, thread-safe encoder. It keeps type-definition state across Encode calls: the same schema reuses the same type id, exactly as…",
               "file": "docs/gobdotnet/encoding.md",
-              "source": "docs/03-encoding.md"
+              "source": "docs/03-encoding.md",
+              "titleId": "encoding"
             },
             {
               "slug": "decoding",
               "title": "Decoding",
               "description": "GobDecoder is a stream-oriented, thread-safe decoder. It maintains a type registry across calls, so type definitions received in earlier messages are reused…",
               "file": "docs/gobdotnet/decoding.md",
-              "source": "docs/04-decoding.md"
+              "source": "docs/04-decoding.md",
+              "titleId": "decoding"
             },
             {
               "slug": "codecs",
               "title": "Codecs",
               "description": "Go types that implement GobEncoder, encoding.BinaryMarshaler, or encoding.TextMarshaler do not go on the wire as structs; they go as an opaque byte blob…",
               "file": "docs/gobdotnet/codecs.md",
-              "source": "docs/05-codecs.md"
+              "source": "docs/05-codecs.md",
+              "titleId": "codecs"
             },
             {
               "slug": "source-generator",
               "title": "Source Generator",
               "description": "GobDotNet.SourceGenerators is an incremental Roslyn generator that runs at compile time on every partial type decorated with [GobStruct]. It builds the type's…",
               "file": "docs/gobdotnet/source-generator.md",
-              "source": "docs/06-source-generator.md"
+              "source": "docs/06-source-generator.md",
+              "titleId": "source-generator"
             },
             {
               "slug": "wire-format",
               "title": "Wire Format Notes",
               "description": "gobdotnet reproduces Go's encoding/gob behaviour, quirks included. Where the Go source does something surprising, the library does the same thing; that…",
               "file": "docs/gobdotnet/wire-format.md",
-              "source": "docs/07-wire-format.md"
+              "source": "docs/07-wire-format.md",
+              "titleId": "wire-format-notes"
             }
           ]
         }
