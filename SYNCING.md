@@ -121,19 +121,27 @@ the page. Each source in `sources.json` names its GitHub `repo`
 - A link to another repo's doc is a GitHub blob URL,
   `https://github.com/codepuke/<repo>/blob/main/docs/00-overview.md`. When
   that file is a synced doc the site links its page instead; any ref works.
+- An image whose relative path has an extension loads the file from the
+  repository at the synced ref,
+  `https://raw.githubusercontent.com/<repo>/<ref>/<path>`, so
+  `![wire](../assets/wire.svg)` shows on the site as it does on GitHub.
 - Everything else is left alone: bare slugs (`installation`, which resolve
   against the current page), `/docs/...` paths, `#fragment` links, and
-  other URLs.
+  other URLs. A relative path without an extension is a bare slug to the
+  site, so link a repository file or directory without one (`LICENSE`,
+  `../cmd/gq`) as a GitHub URL.
 - Fragments are GitHub's heading anchors: lowercase; letters, marks,
   numbers, `_` and `-` kept; each space a `-`; everything else dropped;
   repeats get `-1`, `-2`. The site gives headings the same ids, so an
   anchor that works on GitHub works here.
 
-`cmd/sync` checks every link and prints a warning for a target missing
-from its repository, a `.md` target that is not a synced doc (it stays a
-GitHub link), a site page that does not exist, and a fragment the target
-page has no heading for. Warnings do not fail the sync; fix them in the
-repo that owns the doc.
+`cmd/sync` checks every link and image and prints a warning for a target
+missing from its repository, a `.md` target that is not a synced doc (it
+stays a GitHub link), a site page that does not exist, a fragment the
+target page has no heading for, a relative link that leaves `/docs/`, and a
+relative link without an extension that names a repository file or
+directory. Warnings do not fail the sync; fix them in the repo that owns
+the doc.
 
 ## Running a sync
 

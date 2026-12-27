@@ -90,14 +90,27 @@ func HeadingIDs(md []byte) []string {
 	return ids
 }
 
-// LinkDestinations returns the destination of every inline link in md, in
-// document order, as the pipeline sees them before any rewriting.
-func LinkDestinations(md []byte) []string {
+// LinkDestination is one link or image destination in a markdown source.
+type LinkDestination struct {
+	Dest  string
+	Image bool
+}
+
+// LinkDestinations returns the destination of every inline link and image
+// in md, in document order, as the pipeline sees them before any
+// rewriting.
+func LinkDestinations(md []byte) []LinkDestination {
 	doc := outlineParser().Parse(text.NewReader(md))
-	var dests []string
+	var dests []LinkDestination
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if l, ok := n.(*ast.Link); ok && entering {
-			dests = append(dests, string(l.Destination))
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch l := n.(type) {
+		case *ast.Link:
+			dests = append(dests, LinkDestination{Dest: string(l.Destination)})
+		case *ast.Image:
+			dests = append(dests, LinkDestination{Dest: string(l.Destination), Image: true})
 		}
 		return ast.WalkContinue, nil
 	})

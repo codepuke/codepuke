@@ -11,13 +11,15 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
-// LinkResolver maps one link destination, as written in the markdown, to
-// the destination the page links to. Returning dest leaves the link alone.
-type LinkResolver func(dest string) string
+// LinkResolver maps one link or image destination, as written in the
+// markdown, to the destination the page uses; image reports an image
+// source. Returning dest leaves it alone.
+type LinkResolver func(dest string, image bool) string
 
-// WithLinkResolver rewrites the destination of every inline link in this
-// render through r. Synced docs are written so their links work on GitHub;
-// the resolver turns the ones that land on synced docs into site URLs.
+// WithLinkResolver rewrites the destination of every inline link and image
+// in this render through r. Synced docs are written so their links work on
+// GitHub; the resolver turns the ones that land on synced docs into site
+// URLs, and images in the repository into raw file URLs.
 func WithLinkResolver(r LinkResolver) RenderOption {
 	return func(o *renderOpts) { o.linkResolver = r }
 }
@@ -26,7 +28,8 @@ func WithLinkResolver(r LinkResolver) RenderOption {
 // parser context into the link transformer.
 var linkResolverKey = parser.NewContextKey()
 
-// linkRewriter applies the render call's LinkResolver to every ast.Link.
+// linkRewriter applies the render call's LinkResolver to every ast.Link and
+// ast.Image.
 type linkRewriter struct{}
 
 func (linkRewriter) Transform(doc *ast.Document, reader text.Reader, pc parser.Context) {
@@ -35,8 +38,14 @@ func (linkRewriter) Transform(doc *ast.Document, reader text.Reader, pc parser.C
 		return
 	}
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if l, ok := n.(*ast.Link); ok && entering {
-			l.Destination = []byte(resolve(string(l.Destination)))
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch l := n.(type) {
+		case *ast.Link:
+			l.Destination = []byte(resolve(string(l.Destination), false))
+		case *ast.Image:
+			l.Destination = []byte(resolve(string(l.Destination), true))
 		}
 		return ast.WalkContinue, nil
 	})
@@ -85,7 +94,63 @@ func NewDocLinks(m *Manifest) *DocLinks {
 // Resolver returns the LinkResolver for one doc: src is its source and
 // docSource its path inside that repository.
 func (d *DocLinks) Resolver(src ManifestSource, docSource string) LinkResolver {
-	return func(dest string) string { return d.Resolve(src, docSource, dest).URL }
+	return func(dest string, image bool) string {
+		if image {
+			return d.ResolveImage(src, docSource, dest).URL
+		}
+		return d.Resolve(src, docSource, dest).URL
+	}
+}
+
+// ResolveImage applies the image rule to dest, an image in the doc at
+// docSource in src: a relative path whose last segment has an extension
+// resolves from the doc's own path to the file in the repository,
+// https://raw.githubusercontent.com/<repo>/<ref>/<path>, which serves the
+// file itself rather than GitHub's page about it. Everything else is left
+// alone. Target carries Source and Path for a file in a synced repository
+// (a GitHub blob URL included) and never names a page.
+func (d *DocLinks) ResolveImage(src ManifestSource, docSource, dest string) LinkTarget {
+	t := LinkTarget{URL: dest}
+	u, err := url.Parse(dest)
+	if err != nil || dest == "" {
+		return t
+	}
+	if source, file, ok := d.githubBlob(u); ok {
+		t.Source, t.Path = source, file
+		return t
+	}
+	file, ok := repoPath(u, docSource)
+	if !ok {
+		return t
+	}
+	t.Source, t.Path = src.Name, file
+	if src.Repo != "" {
+		raw := url.URL{
+			Scheme:   "https",
+			Host:     "raw.githubusercontent.com",
+			Path:     "/" + src.Repo + "/" + cmp.Or(src.Ref, "HEAD") + "/" + file,
+			RawQuery: u.RawQuery,
+		}
+		t.URL = raw.String()
+		if u.Fragment != "" {
+			t.URL += "#" + u.EscapedFragment()
+		}
+	}
+	return t
+}
+
+// repoPath resolves u, a destination in the doc at docSource, to a path in
+// the doc's repository. Only a relative path whose last segment has an
+// extension resolves; one that climbs out of the repository does not.
+func repoPath(u *url.URL, docSource string) (string, bool) {
+	if u.Scheme != "" || u.Host != "" || u.Opaque != "" || strings.HasPrefix(u.Path, "/") || path.Ext(u.Path) == "" {
+		return "", false
+	}
+	file := path.Join(path.Dir(docSource), u.Path)
+	if file == ".." || strings.HasPrefix(file, "../") {
+		return "", false
+	}
+	return file, true
 }
 
 // Resolve applies the link rules to dest, a link in the doc at docSource
@@ -123,12 +188,9 @@ func (d *DocLinks) Resolve(src ManifestSource, docSource, dest string) LinkTarge
 		return t
 	}
 
-	if u.Scheme != "" || u.Host != "" || u.Opaque != "" || strings.HasPrefix(u.Path, "/") || path.Ext(u.Path) == "" {
+	file, ok := repoPath(u, docSource)
+	if !ok {
 		return t
-	}
-	file := path.Join(path.Dir(docSource), u.Path)
-	if file == ".." || strings.HasPrefix(file, "../") {
-		return t // outside the repository
 	}
 	t.Source, t.Path = src.Name, file
 	if ref, ok := d.docs[src.Name+"\x00"+file]; ok {

@@ -105,7 +105,11 @@ func TestLinkDestinations(t *testing.T) {
 	t.Parallel()
 
 	md := "See [api](01-api.md#json-output), [site](/docs/gq/reference) and <https://example.com>.\n\n![img](pic.png)\n"
-	assert.Equal(t, []string{"01-api.md#json-output", "/docs/gq/reference"}, LinkDestinations([]byte(md)))
+	assert.Equal(t, []LinkDestination{
+		{Dest: "01-api.md#json-output"},
+		{Dest: "/docs/gq/reference"},
+		{Dest: "pic.png", Image: true},
+	}, LinkDestinations([]byte(md)))
 }
 
 func TestFirstParagraph(t *testing.T) {

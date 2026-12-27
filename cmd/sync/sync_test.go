@@ -230,12 +230,17 @@ func TestSyncLinkWarnings(t *testing.T) {
 		"[data](../demo.gob), [slug](api#good-heading), [bad slug](missing), " +
 		"[self](#intro), [self bad](#zzz), [site](/docs/gorepo/api), [root](/docs/gorepo), " +
 		"[ext](https://example.com/x.md), " +
-		"[gh](https://github.com/codepuke/gorepo/blob/main/docs/01-api.md#nope2).\n\n## Intro\n"
+		"[gh](https://github.com/codepuke/gorepo/blob/main/docs/01-api.md#nope2), " +
+		"![logo](../assets/logo.svg), ![gone](../assets/gone.png), [license](../LICENSE), " +
+		"[tool](../cmd/tool), [up](../../../x), [article](/articles/x).\n\n## Intro\n"
 	repo := initRepo(t, map[string]string{
 		"docs/00-overview.md": overview,
 		"docs/01-api.md":      "# API\n\n## Good heading\n",
 		"README.md":           "# readme\n",
+		"LICENSE":             "MIT\n",
 		"demo.gob":            "\x00",
+		"assets/logo.svg":     "<svg/>",
+		"cmd/tool/main.go":    "package main\n",
 	})
 	base := t.TempDir()
 	sourcesPath := writeSources(t, base, sourcesFile{Sources: []sourceSpec{
@@ -255,6 +260,10 @@ func TestSyncLinkWarnings(t *testing.T) {
 		prefix + `"missing" resolves to /docs/gorepo/missing, which is not a docs page`,
 		prefix + `"#zzz" resolves to /docs/gorepo/overview#zzz, and that page has no such heading`,
 		prefix + `"https://github.com/codepuke/gorepo/blob/main/docs/01-api.md#nope2" resolves to /docs/gorepo/api#nope2, and that page has no such heading`,
+		"sync: warning: gorepo: docs/00-overview.md: image " + `"../assets/gone.png" points at assets/gone.png, which is not in gorepo`,
+		prefix + `"../LICENSE" names LICENSE in gorepo, but only a relative path with an extension resolves to GitHub: write a GitHub URL`,
+		prefix + `"../cmd/tool" names cmd/tool in gorepo, but only a relative path with an extension resolves to GitHub: write a GitHub URL`,
+		prefix + `"../../../x" resolves to /x, which is outside /docs/`,
 	}, strings.Split(strings.TrimSpace(stderr.String()), "\n"))
 }
 

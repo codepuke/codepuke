@@ -97,6 +97,47 @@ func TestDocLinksResolve(t *testing.T) {
 	}
 }
 
+func TestDocLinksResolveImage(t *testing.T) {
+	t.Parallel()
+
+	links := content.NewDocLinks(linksManifest)
+	gobspect, legacy := linksManifest.Sources[0], linksManifest.Sources[2]
+
+	tests := []struct {
+		name      string
+		src       content.ManifestSource
+		docSource string
+		dest      string
+		want      string
+	}{
+		// relative images load from the repository, raw
+		{"sibling image", gobspect, "docs/01-api.md", "diagram.svg", "https://raw.githubusercontent.com/codepuke/gobspect/main/docs/diagram.svg"},
+		{"image up a level", gobspect, "cmd/gq/docs/00-overview.md", "../../../assets/logo.png", "https://raw.githubusercontent.com/codepuke/gobspect/main/assets/logo.png"},
+		{"dot slash keeps the query", gobspect, "docs/01-api.md", "./img/x.png?v=2", "https://raw.githubusercontent.com/codepuke/gobspect/main/docs/img/x.png?v=2"},
+		{"an image named like a synced doc is still a file", gobspect, "docs/01-api.md", "02-opaque-types.md", "https://raw.githubusercontent.com/codepuke/gobspect/main/docs/02-opaque-types.md"},
+
+		// left alone
+		{"no repo", legacy, "docs/00-intro.md", "pic.png", "pic.png"},
+		{"absolute url", gobspect, "docs/01-api.md", "https://example.com/pic.png", "https://example.com/pic.png"},
+		{"github blob url", gobspect, "docs/01-api.md", "https://github.com/codepuke/gobspect/blob/main/docs/x.png", "https://github.com/codepuke/gobspect/blob/main/docs/x.png"},
+		{"site path", gobspect, "docs/01-api.md", "/static/favicon.svg", "/static/favicon.svg"},
+		{"no extension", gobspect, "docs/01-api.md", "pic", "pic"},
+		{"outside the repository", gobspect, "docs/01-api.md", "../../pic.png", "../../pic.png"},
+		{"data url", gobspect, "docs/01-api.md", "data:image/png;base64,AAAA", "data:image/png;base64,AAAA"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, links.ResolveImage(tt.src, tt.docSource, tt.dest).URL)
+		})
+	}
+
+	target := links.ResolveImage(gobspect, "docs/01-api.md", "../assets/logo.png")
+	assert.Equal(t, "gobspect", target.Source)
+	assert.Equal(t, "assets/logo.png", target.Path, "the path is checked against the repository")
+	assert.Empty(t, target.Project, "an image never lands on a page")
+}
+
 func TestDocLinksTarget(t *testing.T) {
 	t.Parallel()
 
@@ -123,12 +164,13 @@ func TestRenderLinks(t *testing.T) {
 
 	p := content.New(content.Options{})
 	links := content.NewDocLinks(linksManifest)
-	md := []byte("See [the opaque types](02-opaque-types.md#built-ins) and [install](installation).\n")
+	md := []byte("See [the opaque types](02-opaque-types.md#built-ins) and [install](installation).\n\n![the wire](../assets/wire.svg)\n")
 
 	out, err := p.Render(t.Context(), md, content.WithLinkResolver(links.Resolver(linksManifest.Sources[0], "docs/01-api.md")))
 	require.NoError(t, err)
 	assert.Contains(t, string(out), `<a href="/docs/gobspect/opaque-types#built-ins">the opaque types</a>`)
 	assert.Contains(t, string(out), `<a href="installation">install</a>`)
+	assert.Contains(t, string(out), `<img src="https://raw.githubusercontent.com/codepuke/gobspect/main/assets/wire.svg" alt="the wire"`)
 
 	plain := render(t, p, string(md))
 	assert.Contains(t, plain, `<a href="02-opaque-types.md#built-ins">`, "no resolver, no rewriting")
