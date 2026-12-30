@@ -1,0 +1,31 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      go-dependencies:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  # The Dockerfile bases, and the kroki-mermaid sidecar in the Kubernetes
+  # manifests. The app's own image tag is set by CI and the homelab overlay.
+  - package-ecosystem: docker
+    directories:
+      - "/"
+      - "/deploy/base"
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "codepuke/codepuke"
